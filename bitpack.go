@@ -44,7 +44,7 @@ func checkFits32(field uint32, count int) error {
 	if err != nil {
 		return err
 	}
-	if field &^ mask != 0 {
+	if field&^mask != 0 {
 		return formatErrorf("Value does not fit in %d bits.", count)
 	}
 	return nil
@@ -55,7 +55,7 @@ func checkFits64(field uint64, count int) error {
 	if err != nil {
 		return err
 	}
-	if field &^ mask != 0 {
+	if field&^mask != 0 {
 		return formatErrorf("Value does not fit in %d bits.", count)
 	}
 	return nil

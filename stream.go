@@ -331,7 +331,9 @@ func (s *MutableStream) WriteHalfValue(v Float16, endian ...Endian) error {
 }
 
 // WriteHalf is an alias for WriteFloat16.
-func (s *MutableStream) WriteHalf(v float64, endian ...Endian) error { return s.WriteFloat16(v, endian...) }
+func (s *MutableStream) WriteHalf(v float64, endian ...Endian) error {
+	return s.WriteFloat16(v, endian...)
+}
 
 // WriteUInt24 writes a 24-bit unsigned integer at the cursor.
 func (s *MutableStream) WriteUInt24(v uint32, endian ...Endian) error {

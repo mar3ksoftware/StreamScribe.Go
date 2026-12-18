@@ -143,8 +143,8 @@ func EncodeLZ4Block(source []byte) []byte {
 	}
 	hash32 := func(v uint32) uint32 { return (v * 2654435761) >> (32 - hashLog) }
 
-	matchLimit := n - 5    // matches may not extend into the last 5 bytes
-	searchLimit := n - 12  // matches may not start in the last 12 bytes
+	matchLimit := n - 5   // matches may not extend into the last 5 bytes
+	searchLimit := n - 12 // matches may not start in the last 12 bytes
 	anchor := 0
 	ip := 0
 	for ip < searchLimit {

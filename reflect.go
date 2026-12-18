@@ -170,27 +170,27 @@ func sortReflectFields(fields []reflectField) {
 }
 
 type scribeTagOptions struct {
-	order          int
-	hasOrder       bool
-	format         IntFormat
-	prefix         LengthPrefix
-	endian         Endian
-	encoding       TextEncoding
-	countFrom      string
-	when           string
-	optional       bool
-	pad            int
-	hasPad         bool
-	fixed          int
-	hasFixed       bool
-	bitOffset      int
-	bitWidth       int
-	converterName  string
-	unionName      string
-	collection     string
-	kindOverride   string
-	hasWhen        bool
-	hasCountFrom   bool
+	order         int
+	hasOrder      bool
+	format        IntFormat
+	prefix        LengthPrefix
+	endian        Endian
+	encoding      TextEncoding
+	countFrom     string
+	when          string
+	optional      bool
+	pad           int
+	hasPad        bool
+	fixed         int
+	hasFixed      bool
+	bitOffset     int
+	bitWidth      int
+	converterName string
+	unionName     string
+	collection    string
+	kindOverride  string
+	hasWhen       bool
+	hasCountFrom  bool
 }
 
 func parseScribeTag(tag, fieldName string) (scribeTagOptions, error) {

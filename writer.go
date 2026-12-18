@@ -132,26 +132,34 @@ func (w *WireWriter) WriteBoolean(v bool) {
 }
 
 // WriteInt16 writes a 16-bit integer in the given byte order (default little).
-func (w *WireWriter) WriteInt16(v int16, endian ...Endian) { w.putUint16(uint16(v), pickEndian(endian)) }
+func (w *WireWriter) WriteInt16(v int16, endian ...Endian) {
+	w.putUint16(uint16(v), pickEndian(endian))
+}
 
 // WriteUInt16 writes a 16-bit unsigned integer in the given byte order.
 func (w *WireWriter) WriteUInt16(v uint16, endian ...Endian) { w.putUint16(v, pickEndian(endian)) }
 
 // WriteCharCodeUnit writes a UTF-16 code unit in the given byte order.
-func (w *WireWriter) WriteCharCodeUnit(v uint16, endian ...Endian) { w.putUint16(v, pickEndian(endian)) }
+func (w *WireWriter) WriteCharCodeUnit(v uint16, endian ...Endian) {
+	w.putUint16(v, pickEndian(endian))
+}
 
 // WriteChar writes a rune as a UTF-16 code unit (low 16 bits), the wire form
 // of a .NET char.
 func (w *WireWriter) WriteChar(r rune, endian ...Endian) { w.putUint16(uint16(r), pickEndian(endian)) }
 
 // WriteInt32 writes a 32-bit integer in the given byte order.
-func (w *WireWriter) WriteInt32(v int32, endian ...Endian) { w.putUint32(uint32(v), pickEndian(endian)) }
+func (w *WireWriter) WriteInt32(v int32, endian ...Endian) {
+	w.putUint32(uint32(v), pickEndian(endian))
+}
 
 // WriteUInt32 writes a 32-bit unsigned integer in the given byte order.
 func (w *WireWriter) WriteUInt32(v uint32, endian ...Endian) { w.putUint32(v, pickEndian(endian)) }
 
 // WriteInt64 writes a 64-bit integer in the given byte order.
-func (w *WireWriter) WriteInt64(v int64, endian ...Endian) { w.putUint64(uint64(v), pickEndian(endian)) }
+func (w *WireWriter) WriteInt64(v int64, endian ...Endian) {
+	w.putUint64(uint64(v), pickEndian(endian))
+}
 
 // WriteUInt64 writes a 64-bit unsigned integer in the given byte order.
 func (w *WireWriter) WriteUInt64(v uint64, endian ...Endian) { w.putUint64(v, pickEndian(endian)) }
@@ -393,13 +401,17 @@ func (w *WireWriter) WriteUInt64LittleEndian(v uint64) { w.putUint64(v, EndianLi
 func (w *WireWriter) WriteSingleBigEndian(v float32) { w.putUint32(math.Float32bits(v), EndianBig) }
 
 // WriteSingleLittleEndian writes a float32 little-endian.
-func (w *WireWriter) WriteSingleLittleEndian(v float32) { w.putUint32(math.Float32bits(v), EndianLittle) }
+func (w *WireWriter) WriteSingleLittleEndian(v float32) {
+	w.putUint32(math.Float32bits(v), EndianLittle)
+}
 
 // WriteDoubleBigEndian writes a float64 big-endian.
 func (w *WireWriter) WriteDoubleBigEndian(v float64) { w.putUint64(math.Float64bits(v), EndianBig) }
 
 // WriteDoubleLittleEndian writes a float64 little-endian.
-func (w *WireWriter) WriteDoubleLittleEndian(v float64) { w.putUint64(math.Float64bits(v), EndianLittle) }
+func (w *WireWriter) WriteDoubleLittleEndian(v float64) {
+	w.putUint64(math.Float64bits(v), EndianLittle)
+}
 
 // WriteInt16Native writes an int16 in host byte order.
 func (w *WireWriter) WriteInt16Native(v int16) { w.putUint16(uint16(v), HostEndian) }

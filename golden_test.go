@@ -311,7 +311,7 @@ func TestSevenBitMinusOneIsFiveBytes(t *testing.T) {
 func TestInt48Edges(t *testing.T) {
 	w := NewWireWriter()
 	mustNoErr(t, w.WriteInt48(-(int64(1) << 47)))
-	mustNoErr(t, w.WriteUInt48((uint64(1) << 48) - 1))
+	mustNoErr(t, w.WriteUInt48((uint64(1)<<48)-1))
 	mustNoErr(t, w.WriteInt48(123456789, EndianBig))
 	r := NewWireReader(w.ToBytes())
 	v1, err := r.ReadInt48()
@@ -818,7 +818,9 @@ func TestLZ4EncoderCompresses(t *testing.T) {
 
 type identityBrotliCodec struct{}
 
-func (identityBrotliCodec) Compress(data []byte) ([]byte, error) { return append([]byte(nil), data...), nil }
+func (identityBrotliCodec) Compress(data []byte) ([]byte, error) {
+	return append([]byte(nil), data...), nil
+}
 func (identityBrotliCodec) Decompress(data []byte, maxOutputLength int) ([]byte, error) {
 	if len(data) > maxOutputLength {
 		return nil, formatErrorf("output exceeds %d bytes", maxOutputLength)

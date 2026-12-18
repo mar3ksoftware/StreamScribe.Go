@@ -1,0 +1,44 @@
+# Binaries and build output
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+coverage.html
+vendor/
+
+# Local Go workspace/tool state (go.work.sum is committed deliberately with
+# go.work if a workspace is ever introduced; go.sum belongs in the repo for
+# applications, and this library currently has no dependencies to sum).
+
+# Test and benchmark artifacts
+BenchmarkDotNet.Artifacts/
+*.prof
+
+# Caches
+.cache/
+.gocache/
+
+# Environment / secrets (.env.example stays committable)
+.env
+.env.*
+!.env.example
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temp files
+*.tmp
+*.bak

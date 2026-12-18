@@ -1,0 +1,32 @@
+# golangci-lint configuration. Run locally with `make lint` (optional; CI
+# gates on gofmt + go vet + go test). Rule set mirrors the .NET repo's
+# standards: vet/static analysis clean, every exported identifier documented.
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - govet
+    - staticcheck
+    - gosimple
+    - ineffassign
+    - unused
+    - errcheck
+    - revive
+
+linters-settings:
+  errcheck:
+    # Blank assignments to error returns are tolerated in tests only (see
+    # exclude-rules below); library code must handle every error.
+    check-blank: false
+  revive:
+    rules:
+      - name: exported
+        arguments:
+          - disable-stuttering-checks
+
+issues:
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - errcheck

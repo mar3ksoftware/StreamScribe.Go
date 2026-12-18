@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to the Go port are documented here. The wire format is
+frozen and shared with the .NET implementation (see the
+[WIRE-SPEC](https://github.com/mar3ksoftware/StreamScribe/blob/master/docs/WIRE-SPEC.md)
+in the .NET repo); this port never changes it independently. Golden vectors in
+`testdata/golden/` (copied from the .NET repo) guard byte compatibility.
+
+## 3.1.0
+
+Initial Go port of StreamScribe, at full feature parity with the .NET
+implementation's wire format and surface:
+
+- Reflection models via `scribe:"..."` struct tags: `Serialize`,
+  `SerializeWithOptions`, `Deserialize[T]`, `DeserializeWithOptions[T]`,
+  `UnmarshalInto`/`UnmarshalIntoWithOptions`, `ModelDefFor`. Tag grammar
+  covers order, endian, integer formats, length prefixes, text encodings,
+  fixed lengths, `countfrom`, `when` (including enum literals via an
+  `EnumValues()` provider), trailing optionals (pointer fields), padding,
+  bit fields, named converters, unions, and `kind` overrides.
+- Schema models as data: `DefineModel`, `SerializeModel`/`DeserializeModel`,
+  `WriteObject`/`WriteObjectToStream`, `ReadObject`/`ReadObjectFromStream`,
+  `SerializedSize`, `SerializeUnion`/`DeserializeUnion` — byte-identical to
+  the reflection backend and to .NET.
+- Direct stream layer: `WireWriter` / `WireReader` / `MutableStream` /
+  `ImmutableStream` / `StreamBuilder` with every .NET primitive codec
+  (24/48-bit integers, varints, seven-bit, float16, GUID, decimal,
+  datetime/timespan/datetimeoffset, U8/U16/U32 strings), endian pairs and
+  `*Native` forms, cursor movement, try-reads, and CRC-32/CRC-32C.
+- Bit helpers (`PackUInt32`/`PackUInt64` family, signed variants),
+  width-specific bitwise helpers (`ClearBit32`…, `HasFlag64`…), `MemoryChunk`
+  chunking (`GenerateChunks`, `GenerateChunksAsync`,
+  `GenerateChunksFromReader`), and `InteractivePointer`.
+- Converters: `CRC32Converter`, pure-Go LZ4 block codec + `LZ4Converter`
+  (decoders byte-exact with .NET; encoder output is valid LZ4 but not
+  byte-identical), pluggable `BrotliCodec` via `MakeBrotliConverter`
+  (stdlib has no Brotli; the default converter errors clearly without a
+  codec), and a named-converter registry (`RegisterConverter`).
+- Framing over `io.Reader`/`io.Writer` with configurable length prefix
+  (`FramingOptions`: U8/U16/U32 × endian, default U32LE byte-identical to
+  the frozen format), tagged envelopes, and layout tooling: `LayoutHash` /
+  `Fingerprint` / `EnsureCompatible` handshake (reproduces all six .NET
+  golden hashes), `DumpLayout`, `DumpBaseline` / `VerifyBaseline` /
+  `BaselinesMatch`, `Inspect`, and schema export (`ToJSONSchema`,
+  `ToTypeScript`).
+- Typed errors: `*ScribeError`, `*TruncatedError`, `*PointerOverflowError`,
+  `*ContextNullError`, `*HandshakeError`, with `IsTruncated` /
+  `IsFormatError` helpers and .NET-matching messages.
+
+Platform-shaped differences from .NET (documented in the README parity
+section): no Roslyn source generator/analyzer (reflection + `DefineModel`
+validation instead), no CLI binary (library functions instead), Brotli
+requires an external codec, plain Go `int`/`uint` map to the int64/uint64
+wire kinds, `time.Time` encodes as Unix milliseconds, and reflection
+pointer fields are trailing optionals.

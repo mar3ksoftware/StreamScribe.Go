@@ -1,6 +1,6 @@
 # StreamScribe for Go
 
-[![CI](https://github.com/mar3ksoftware/streamscribe-go/actions/workflows/test.yml/badge.svg)](https://github.com/mar3ksoftware/streamscribe-go/actions/workflows/test.yml)
+[![CI](https://github.com/mar3ksoftware/StreamScribe.Go/actions/workflows/test.yml/badge.svg)](https://github.com/mar3ksoftware/StreamScribe.Go/actions/workflows/test.yml)
 [![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?logo=go)](https://go.dev)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE.txt)
 
@@ -1057,7 +1057,7 @@ testdata/golden/*.bin   frozen .NET wire vectors
 ## Part of the StreamScribe family
 
 This is the Go port of [StreamScribe](https://github.com/mar3ksoftware/StreamScribe) (.NET),
-developed at [mar3ksoftware/streamscribe-go](https://github.com/mar3ksoftware/streamscribe-go).
+developed at [mar3ksoftware/StreamScribe.Go](https://github.com/mar3ksoftware/StreamScribe.Go).
 Each language port lives in its own repository: `StreamScribe` is published on NuGet,
 `@mar3ksoftware/streamscribe` on npm, `streamscribe` on PyPI. The wire format is shared and
 defined by the golden vectors; ports never change it independently.

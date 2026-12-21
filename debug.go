@@ -504,8 +504,38 @@ func previewValue(value any, hint string) string {
 	}
 }
 
+// InspectEntry is one structured row of an inspect walk: a decoded member
+// (or a marker for absent/truncated data) with its byte span in the
+// inspected buffer. It is the data behind Inspect's text dump, for callers
+// that render, filter, or navigate the decode themselves. Spans are
+// half-open [Offset, EndOffset) ranges; nested members repeat the parent
+// span or their own sub-range exactly as the text dump reports them.
+type InspectEntry struct {
+	// Offset is the byte offset where this entry starts, or -1 for
+	// markers, which consume no bytes and have no span.
+	Offset int
+	// EndOffset is the end offset (exclusive), or -1 for markers.
+	EndOffset int
+	// Path is the dotted member path (for example "Packet.Nested.X" or
+	// "Packet.Scores[2]"). Empty only for the too-many-entries cap marker.
+	Path string
+	// Description is the encoding description (for example
+	// "Int32 (Little)"), or, for markers, the marker note without the
+	// surrounding angle brackets (for example "absent: end of input").
+	Description string
+	// Preview is the decoded-value preview exactly as the text dump renders
+	// it (for example "42"), or "" when the entry carries no value
+	// (collections, nested introductions, padding, markers).
+	Preview string
+	// IsMarker reports whether this entry is a marker (absent optional/when
+	// member, truncated or malformed tail, too-many-entries cap) rather
+	// than a decoded member. Markers have Offset and EndOffset of -1.
+	IsMarker bool
+}
+
 type inspectWalk struct {
 	output  strings.Builder
+	entries []InspectEntry
 	lines   int
 	capped  bool
 	reader  *WireReader
@@ -544,9 +574,15 @@ func (w *inspectWalk) line(start, end int, path, description string, preview *st
 	if w.lines >= maxInspectLines {
 		w.capped = true
 		w.output.WriteString("<... truncated: too many entries>\n")
+		w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
 		return
 	}
 	w.lines++
+	previewText := ""
+	if preview != nil {
+		previewText = *preview
+	}
+	w.entries = append(w.entries, InspectEntry{Offset: start, EndOffset: end, Path: path, Description: description, Preview: previewText, IsMarker: false})
 	text := fmt.Sprintf("%04x..%04x  %s : %s", start, end, path, description)
 	if preview != nil {
 		text += " = " + *preview
@@ -564,12 +600,13 @@ func (w *inspectWalk) marker(path, note string) {
 	if w.lines >= maxInspectLines {
 		w.capped = true
 		w.output.WriteString("<... truncated: too many entries>\n")
+		w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
 		return
 	}
 	w.lines++
+	w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: path, Description: note, Preview: "", IsMarker: true})
 	w.output.WriteString(fmt.Sprintf("----..----  %s : <%s>\n", path, note))
 }
-
 func strPtr(s string) *string { return &s }
 
 func (w *inspectWalk) plan(plan Plan, path string, depth int) error {
@@ -1038,10 +1075,31 @@ func describeElement(field *FieldDef, model *ModelDef) string {
 // a `<truncated: ...>` / `<malformed: ...>` marker instead of failing.
 // Unknown union tags and depth-cap violations are returned as errors.
 func Inspect(plan Plan, data []byte, options *ScribeOptions) (string, error) {
+	walk, err := inspectCore(plan, data, options)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(walk.output.String(), "\n\r"), nil
+}
+
+// InspectEntries decodes data as plan (a *ModelDef or *UnionDef) and returns
+// the structured equivalent of Inspect: one InspectEntry per member, in
+// stream order, with markers for absent/truncated data. Text rendering and
+// error behavior are identical to Inspect.
+func InspectEntries(plan Plan, data []byte, options *ScribeOptions) ([]InspectEntry, error) {
+	walk, err := inspectCore(plan, data, options)
+	if err != nil {
+		return nil, err
+	}
+	return walk.entries, nil
+}
+
+// inspectCore runs the inspect walk shared by Inspect and InspectEntries.
+func inspectCore(plan Plan, data []byte, options *ScribeOptions) (*inspectWalk, error) {
 	switch plan.(type) {
 	case *ModelDef, *UnionDef:
 	default:
-		return "", formatErrorf("Inspect expects a *ModelDef or *UnionDef, got %s.", valueTypeName(plan))
+		return nil, formatErrorf("Inspect expects a *ModelDef or *UnionDef, got %s.", valueTypeName(plan))
 	}
 	opts := ResolveOptions(options)
 	reader := NewWireReaderWithMax(data, opts.MaxArrayLength)
@@ -1053,7 +1111,7 @@ func Inspect(plan Plan, data []byte, options *ScribeOptions) (string, error) {
 		var fatal *fatalInspectError
 		var trunc *TruncatedError
 		if errors.As(err, &fatal) {
-			return "", err
+			return nil, err
 		} else if errors.As(err, &trunc) {
 			walk.marker(label, "truncated: "+trunc.Msg)
 			incomplete = true
@@ -1061,11 +1119,11 @@ func Inspect(plan Plan, data []byte, options *ScribeOptions) (string, error) {
 			walk.marker(label, "malformed: "+se.Msg)
 			incomplete = true
 		} else {
-			return "", err
+			return nil, err
 		}
 	}
 	if !incomplete && !walk.capped && reader.Remaining() > 0 {
 		walk.line(reader.Position(), len(data), label+".<end>", fmt.Sprintf("trailing %d byte(s) ignored", reader.Remaining()), nil)
 	}
-	return strings.TrimRight(walk.output.String(), "\n\r"), nil
+	return walk, nil
 }

@@ -1085,6 +1085,140 @@ func TestInspect(t *testing.T) {
 	}
 }
 
+func TestScanFrames(t *testing.T) {
+	var buf bytes.Buffer
+	mustNoErr(t, WriteFrame(&buf, []byte{1, 2, 3}, nil))
+	mustNoErr(t, WriteFrame(&buf, []byte{4}, nil))
+	frames := ScanFrames(buf.Bytes(), nil)
+	if len(frames) != 2 {
+		t.Fatalf("frames = %d, want 2", len(frames))
+	}
+	first := frames[0]
+	if first.Index != 0 || first.Offset != 0 || first.HeaderLength != 4 || first.PayloadOffset() != 4 ||
+		first.DeclaredLength != 3 || first.TotalLength() != 7 || first.IsTruncated {
+		t.Fatalf("first frame = %+v", first)
+	}
+	if frames[1].Offset != 7 || frames[1].DeclaredLength != 1 || frames[1].IsTruncated {
+		t.Fatalf("second frame = %+v", frames[1])
+	}
+
+	cut := ScanFrames(buf.Bytes()[:6], nil)
+	if len(cut) != 1 || !cut[0].IsTruncated || cut[0].DeclaredLength != 3 {
+		t.Fatalf("cut payload = %+v", cut)
+	}
+
+	var one bytes.Buffer
+	mustNoErr(t, WriteFrame(&one, []byte{9}, nil))
+	cutHeader := ScanFrames(one.Bytes()[:3], nil)
+	if len(cutHeader) != 1 || !cutHeader[0].IsTruncated || cutHeader[0].HeaderLength != 3 || cutHeader[0].DeclaredLength != 0 {
+		t.Fatalf("cut header = %+v", cutHeader)
+	}
+	if got := ScanFrames(nil, nil); len(got) != 0 {
+		t.Fatalf("empty scan = %d frames", len(got))
+	}
+
+	be := ScanFrames([]byte{0x00, 0x03, 9, 8, 7}, &FramingOptions{LengthPrefix: FrameU16, Endian: EndianBig})
+	if len(be) != 1 || be[0].HeaderLength != 2 || be[0].DeclaredLength != 3 || be[0].IsTruncated {
+		t.Fatalf("u16be = %+v", be)
+	}
+}
+
+func TestScanTaggedFields(t *testing.T) {
+	data, err := WriteTagged([]TaggedEntry{
+		{Tag: 1, Payload: []byte{0xaa}},
+		{Tag: 3, Payload: []byte{0xbb, 0xcc}},
+	}, nil)
+	mustNoErr(t, err)
+	fields := ScanTaggedFields(data)
+	if len(fields) != 2 {
+		t.Fatalf("fields = %d, want 2", len(fields))
+	}
+	first := fields[0]
+	if first.Index != 0 || first.Tag != 1 || first.Offset != 0 || first.HeaderLength != 8 ||
+		first.PayloadOffset() != 8 || first.DeclaredLength != 1 || first.IsTruncated || first.IsOutOfOrder {
+		t.Fatalf("first field = %+v", first)
+	}
+	if fields[1].Tag != 3 || fields[1].Offset != 9 || fields[1].DeclaredLength != 2 {
+		t.Fatalf("second field = %+v", fields[1])
+	}
+
+	w := NewWireWriter()
+	w.WriteUInt32(3, EndianLittle)
+	w.WriteUInt32(1, EndianLittle)
+	w.WriteBytes([]byte{7})
+	w.WriteUInt32(2, EndianLittle)
+	w.WriteUInt32(1, EndianLittle)
+	w.WriteBytes([]byte{8})
+	oo := ScanTaggedFields(w.ToBytes())
+	if len(oo) != 2 || oo[1].Tag != 2 || !oo[1].IsOutOfOrder {
+		t.Fatalf("out of order = %+v", oo)
+	}
+
+	cut := ScanTaggedFields(data[:18])
+	if len(cut) != 2 || !cut[1].IsTruncated || cut[1].DeclaredLength != 2 {
+		t.Fatalf("cut = %+v", cut)
+	}
+	if got := ScanTaggedFields(nil); len(got) != 0 {
+		t.Fatalf("empty scan = %d fields", len(got))
+	}
+}
+
+func TestInspectEntries(t *testing.T) {
+	model := goldenPrimitivesModel(t)
+	raw := mustSerialize(t, model, map[string]any{
+		"A": int32(42), "B": uint16(5), "C": uint32(300),
+		"D": int32(-1), "E": "Hi", "F": true,
+	})
+	dump, err := Inspect(model, raw, nil)
+	mustNoErr(t, err)
+	entries, err := InspectEntries(model, raw, nil)
+	mustNoErr(t, err)
+	if want := strings.Count(dump, "\n") + 1; len(entries) != want {
+		t.Fatalf("entries = %d, dump lines = %d", len(entries), want)
+	}
+	var a *InspectEntry
+	for i := range entries {
+		if strings.HasSuffix(entries[i].Path, ".A") {
+			a = &entries[i]
+		}
+	}
+	if a == nil {
+		t.Fatalf("no .A entry in %+v", entries)
+	}
+	if a.Offset != 0 || a.EndOffset != 4 || a.Preview != "42" || a.IsMarker || !strings.Contains(a.Description, "Int32") {
+		t.Fatalf("A entry = %+v", *a)
+	}
+
+	truncated, err := InspectEntries(model, raw[:5], nil)
+	mustNoErr(t, err)
+	last := truncated[len(truncated)-1]
+	if !last.IsMarker || !strings.HasPrefix(last.Description, "truncated:") || last.Offset != -1 {
+		t.Fatalf("truncated last = %+v", last)
+	}
+
+	yield := f1("Yield", 1, TypeInt32)
+	yield.When = "Armed"
+	level := f1("Level", 2, TypeInt32)
+	level.Optional = true
+	whenModel := mustDefine(t, ModelDef{Name: "EntriesWhen", Fields: []FieldDef{
+		f1("Armed", 0, TypeBool), yield, level,
+	}})
+	armedRaw := mustSerialize(t, whenModel, map[string]any{
+		"Armed": true, "Yield": int32(42), "Level": int32(7),
+	})
+	absent, err := InspectEntries(whenModel, armedRaw[:5], nil)
+	mustNoErr(t, err)
+	var lvl *InspectEntry
+	for i := range absent {
+		if strings.HasSuffix(absent[i].Path, ".Level") {
+			lvl = &absent[i]
+		}
+	}
+	if lvl == nil || !lvl.IsMarker || !strings.HasPrefix(lvl.Description, "absent:") || lvl.EndOffset != -1 {
+		t.Fatalf("absent Level = %+v (all: %+v)", lvl, absent)
+	}
+}
+
 func TestAsyncFraming(t *testing.T) {
 	model := goldenPrimitivesModel(t)
 	row1 := map[string]any{"A": int32(1), "B": uint16(2), "C": uint32(3), "D": int32(4), "E": "x", "F": true}
@@ -1567,5 +1701,168 @@ func TestInteractivePointer(t *testing.T) {
 	}
 	if err := pointer.SetOffset(3); !errors.As(err, &ptrErr) {
 		t.Fatalf("setOffset err = %T %v", err, err)
+	}
+}
+
+func schemaLangsModels() (*ModelDef, *ModelDef) {
+	customer := &ModelDef{Name: "SchemaCustomer", Fields: []FieldDef{
+		f1("Name", 0, TypeString),
+		f1("Level", 1, TypeInt32),
+	}}
+	customer.Fields[1].Optional = true
+	note := f1("Note", 4, TypeString)
+	note.When = "HasNote"
+	custField := f1("Customer", 1, TypeModel)
+	custField.Model = customer
+	order := &ModelDef{Name: "SchemaOrder", Fields: []FieldDef{
+		f1("Id", 0, TypeInt32),
+		custField,
+		f1("Raw", 2, TypeBytes),
+		f1("HasNote", 3, TypeBool),
+		note,
+	}}
+	return order, customer
+}
+
+func TestSchemaLangsMirrorDotNet(t *testing.T) {
+	order, _ := schemaLangsModels()
+	py, err := ToPython(order)
+	mustNoErr(t, err)
+	if !strings.Contains(py, "Note: Optional[str]") || !strings.Contains(py, "Raw: bytes") {
+		t.Fatalf("python schema mismatch:\n%s", py)
+	}
+	goSrc, err := ToGo(order)
+	mustNoErr(t, err)
+	if !strings.Contains(goSrc, "type SchemaOrder struct {") || !strings.Contains(goSrc, "*string") {
+		t.Fatalf("go schema mismatch:\n%s", goSrc)
+	}
+	rust, err := ToRust(order)
+	mustNoErr(t, err)
+	if !strings.Contains(rust, "pub Note: Option<String>,") {
+		t.Fatalf("rust schema mismatch:\n%s", rust)
+	}
+	dart, err := ToDart(order)
+	mustNoErr(t, err)
+	if !strings.Contains(dart, "final String? Note;") || !strings.Contains(dart, "factory SchemaOrder.fromJson") {
+		t.Fatalf("dart schema mismatch:\n%s", dart)
+	}
+	kotlin, err := ToKotlin(order)
+	mustNoErr(t, err)
+	if !strings.Contains(kotlin, "data class SchemaOrder(") || !strings.Contains(kotlin, "String? = null") {
+		t.Fatalf("kotlin schema mismatch:\n%s", kotlin)
+	}
+}
+
+func TestSchemaCSharpProtoMirrorDotNet(t *testing.T) {
+	order, customer := schemaLangsModels()
+	order.Fields[2].CountFrom = "Id"
+	cs, err := ToCSharp(order)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		"public sealed partial class SchemaOrder",
+		"[ScribeField(0)] public int Id { get; set; }",
+		"[ScribeField(2, CountFrom = nameof(Id))] public byte[] Raw { get; set; } = [];",
+		"[ScribeField(1, Optional = true)] public int Level { get; set; }",
+		"[ScribeField(4, When = nameof(HasNote))] public string Note { get; set; } = \"\";",
+	} {
+		if !strings.Contains(cs, want) {
+			t.Fatalf("csharp schema missing %q:\n%s", want, cs)
+		}
+	}
+	_ = customer
+	styled := &ModelDef{Name: "Styled", Fields: []FieldDef{
+		{Name: "Amount", Order: 0, TypeOptions: TypeOptions{Type: TypeInt32, Format: FormatVarUInt32}},
+		{Name: "Label", Order: 1, TypeOptions: TypeOptions{Type: TypeString, LengthPrefix: PrefixU16, TextEncoding: EncLatin1}},
+	}}
+	styledCs, err := ToCSharp(styled)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		"[ScribeField(0, Format = ScribeFormat.VarUInt32)] public int Amount { get; set; }",
+		"[ScribeField(1, LengthPrefix = ScribeLengthPrefix.U16, TextEncoding = ScribeTextEncoding.Latin1)] public string Label { get; set; } = \"\";",
+	} {
+		if !strings.Contains(styledCs, want) {
+			t.Fatalf("csharp styled schema missing %q:\n%s", want, styledCs)
+		}
+	}
+	proto, err := ToProto(order)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		`syntax = "proto3";`,
+		"message SchemaOrder {",
+		"int32 Id = 1;",
+		"optional int32 Level = 2;",
+		"string Note = 5; // present when HasNote",
+	} {
+		if !strings.Contains(proto, want) {
+			t.Fatalf("proto schema missing %q:\n%s", want, proto)
+		}
+	}
+	tsm, err := ToTypeScriptModel(order)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		"export const SchemaCustomer = defineModel({",
+		"{ name: 'Id', order: 0, type: 'int32' }",
+		"{ name: 'Customer', order: 1, type: 'model', model: SchemaCustomer }",
+		"{ name: 'Raw', order: 2, type: 'bytes', countFrom: 'Id' }",
+		"{ name: 'Note', order: 4, type: 'string', when: 'HasNote' }",
+		"{ name: 'Level', order: 1, type: 'int32', optional: true }",
+	} {
+		if !strings.Contains(tsm, want) {
+			t.Fatalf("typescript-model schema missing %q:\n%s", want, tsm)
+		}
+	}
+	gom, err := ToGoModel(order)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		"type SchemaOrder struct {",
+		"Id int32 `scribe:\"0\"`",
+		"Customer SchemaCustomer `scribe:\"1\"`",
+		"Raw []byte `scribe:\"2,countfrom=Id\"`",
+		"*string `scribe:\"4,when=HasNote\"`",
+		"*int32 `scribe:\"1,optional\"`",
+	} {
+		if !strings.Contains(gom, want) {
+			t.Fatalf("go-model schema missing %q:\n%s", want, gom)
+		}
+	}
+	pym, err := ToPythonModel(order)
+	mustNoErr(t, err)
+	for _, want := range []string{
+		"from streamscribe import scribe_field, scribe_model",
+		"class SchemaOrder:",
+		"Id: int = scribe_field(order = 0)",
+		"Customer: SchemaCustomer = scribe_field(order = 1)",
+		"Raw: bytes = scribe_field(order = 2, count_from = \"Id\")",
+		"Note: Optional[str] = scribe_field(order = 4, when = \"HasNote\")",
+		"Level: Optional[int] = scribe_field(order = 1, optional = True)",
+	} {
+		if !strings.Contains(pym, want) {
+			t.Fatalf("python-model schema missing %q:\n%s", want, pym)
+		}
+	}
+}
+
+func TestRobustnessTruncationsAndCorruptions(t *testing.T) {
+	cases := []struct {
+		file  string
+		model func(*testing.T) *ModelDef
+	}{
+		{"G1_Primitives.bin", goldenPrimitivesModel},
+		{"G2_Collections.bin", goldenCollectionsModel},
+		{"G3_Bits.bin", goldenBitsModel},
+		{"G4_Framing.bin", goldenFramingModel},
+	}
+	for _, tc := range cases {
+		model := tc.model(t)
+		data := goldenBytes(t, tc.file)
+		// An error is fine; a panic fails the test run.
+		for length := 0; length < len(data); length++ {
+			_, _ = DeserializeModel(model, data[:length], nil)
+		}
+		for i := range data {
+			mutated := append([]byte(nil), data...)
+			mutated[i] ^= 0xFF
+			_, _ = DeserializeModel(model, mutated, nil)
+		}
 	}
 }

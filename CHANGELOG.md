@@ -6,6 +6,24 @@ frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `testdata/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.2.0
+
+- Scanners and structured inspect (parity with .NET 3.2.0):
+  `ScanFrames(data, framing)` reports each frame's index/offset/header
+  length/payload offset/declared length/truncated state (`FrameInfo`,
+  `PayloadOffset()`/`TotalLength()` methods) without decoding payloads and
+  never fails on malformed input; `ScanTaggedFields(data)` does the same
+  for one tagged envelope (`TaggedFieldInfo`: tag, spans,
+  truncated/out-of-order flags); `InspectEntries(plan, data, options)`
+  returns the structured rows behind `Inspect` (`InspectEntry`:
+  `Offset`/`EndOffset`/`Path`/`Description`/`Preview`/`IsMarker`, with
+  empty `Preview` when an entry carries no value) for renderers that need
+  data instead of the text dump. The text dump is unchanged.
+- Annotated model generators complete the matrix (parity with .NET 3.2.0):
+  `ToTypeScriptModel` and `ToPythonModel` join `ToGoModel`, mirroring
+  `ScribeSchema.ToTypeScriptModel`/`ToPythonModel`. (The golden tests
+  already exercised `ToTypeScriptModel`; its implementation now exists.)
+
 ## 3.1.0
 
 Initial Go port of StreamScribe, at full feature parity with the .NET

@@ -160,6 +160,61 @@ func decodeFrameLength(header []byte, framing resolvedFraming) uint64 {
 	}
 }
 
+// FrameInfo is one frame found by ScanFrames: where a length-prefixed frame
+// starts in the scanned buffer, what its header declares, and whether the
+// buffer actually contains the whole frame. Diagnostic counterpart of
+// ReadAllFrames: scanning never fails on malformed input, applies no length
+// cap, and stops after the first truncated frame (always the last entry).
+// An empty buffer yields an empty result.
+type FrameInfo struct {
+	// Index is the zero-based position of this frame in the scan.
+	Index int
+	// Offset is the byte offset where this frame's length prefix starts.
+	Offset int
+	// HeaderLength is the header size (1, 2, or 4 bytes per the framing
+	// options); for a truncated header it is the number of header bytes
+	// present.
+	HeaderLength int
+	// DeclaredLength is the payload length declared in the frame header.
+	// Zero when the header itself is truncated.
+	DeclaredLength uint32
+	// IsTruncated reports whether the buffer ends inside this frame
+	// (truncated header or payload). A truncated entry is always the last
+	// one in a scan.
+	IsTruncated bool
+}
+
+// PayloadOffset returns the byte offset where this frame's payload starts.
+func (f FrameInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
+
+// TotalLength returns the total frame length in bytes (header plus declared
+// payload). For truncated frames this is what the header promised, not what
+// the buffer contains.
+func (f FrameInfo) TotalLength() int64 { return int64(f.HeaderLength) + int64(f.DeclaredLength) }
+
+// ScanFrames scans concatenated length-prefixed frames without decoding
+// payloads (see FrameInfo). A nil framing is the U32 little-endian default.
+func ScanFrames(data []byte, framing *FramingOptions) []FrameInfo {
+	resolved := resolveFraming(framing)
+	out := []FrameInfo{}
+	offset := 0
+	for offset < len(data) {
+		remaining := len(data) - offset
+		if remaining < resolved.headerSize {
+			out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true})
+			break
+		}
+		declared := decodeFrameLength(data[offset:offset+resolved.headerSize], resolved)
+		if declared > uint64(remaining-resolved.headerSize) {
+			out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: true})
+			break
+		}
+		out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: false})
+		offset += resolved.headerSize + int(declared)
+	}
+	return out
+}
+
 // frameReader pulls frames from an io.Reader with clean-EOF detection at
 // frame boundaries.
 type frameReader struct {
@@ -426,4 +481,67 @@ func ReadTaggedWithOptions(data []byte, options *TaggedOptions, limits *ScribeOp
 // limits).
 func ReadTagged(data []byte, options *TaggedOptions) (map[uint32][]byte, error) {
 	return ReadTaggedWithOptions(data, options, nil)
+}
+
+// TaggedFieldInfo is one field found by ScanTaggedFields: where a tagged
+// field starts in the message, its tag, what its header declares, and
+// whether the message actually contains the whole field. Diagnostic
+// counterpart of ReadTagged: scanning never fails on malformed input and
+// stops after the first truncated or out-of-order field (always the last
+// entry). An empty message yields an empty result.
+type TaggedFieldInfo struct {
+	// Index is the zero-based position of this field in the scan.
+	Index int
+	// Tag is the field tag read from the header, or 0 when the header is
+	// truncated (no complete tag could be read; 0 is never a valid tag).
+	Tag uint32
+	// Offset is the byte offset where this field's header starts.
+	Offset int
+	// HeaderLength is the header size (8 bytes for a complete header;
+	// fewer when the message ends inside the header).
+	HeaderLength int
+	// DeclaredLength is the payload length declared in the field header.
+	// Zero when the header itself is truncated.
+	DeclaredLength uint32
+	// IsTruncated reports whether the message ends inside this field
+	// (truncated header or payload). A truncated entry is always the last
+	// one in a scan.
+	IsTruncated bool
+	// IsOutOfOrder reports whether the tag violates the strictly
+	// increasing, positive order (tag zero, or not greater than the
+	// previous field's tag). Such an entry is always the last one in a
+	// scan.
+	IsOutOfOrder bool
+}
+
+// PayloadOffset returns the byte offset where this field's payload starts.
+func (f TaggedFieldInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
+
+// ScanTaggedFields scans one tagged message and reports where each field
+// starts, without decoding payloads (see TaggedFieldInfo).
+func ScanTaggedFields(data []byte) []TaggedFieldInfo {
+	out := []TaggedFieldInfo{}
+	offset := 0
+	var prev uint32
+	for offset < len(data) {
+		remaining := len(data) - offset
+		if remaining < 8 {
+			out = append(out, TaggedFieldInfo{Index: len(out), Tag: 0, Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true, IsOutOfOrder: false})
+			break
+		}
+		tag := uint32(data[offset]) | uint32(data[offset+1])<<8 | uint32(data[offset+2])<<16 | uint32(data[offset+3])<<24
+		length := uint32(data[offset+4]) | uint32(data[offset+5])<<8 | uint32(data[offset+6])<<16 | uint32(data[offset+7])<<24
+		if tag <= prev {
+			out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: true})
+			break
+		}
+		if uint64(length) > uint64(remaining-8) {
+			out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: true, IsOutOfOrder: false})
+			break
+		}
+		out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: false})
+		offset += 8 + int(length)
+		prev = tag
+	}
+	return out
 }

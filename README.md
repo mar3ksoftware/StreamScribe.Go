@@ -852,6 +852,9 @@ baseline, err := streamscribe.DumpBaseline(&playerDef)             // checked-in
 err = streamscribe.VerifyBaseline(baseline, &playerDef)            // errors listing evolution problems
 same, err := streamscribe.BaselinesMatch(fileText, baseline)
 text, err := streamscribe.Inspect(&playerDef, data, nil)           // annotated dump, never fails on bad data
+entries, err := streamscribe.InspectEntries(&playerDef, data, nil) // structured rows behind the dump (spans, previews, markers)
+frames := streamscribe.ScanFrames(captureBytes, nil)               // where each frame starts; flags a truncated tail, never fails
+fields := streamscribe.ScanTaggedFields(messageBytes)              // same for one tagged envelope (tags, spans, out-of-order)
 ```
 
 Baselines use the identical text format and evolution policy as .NET's
@@ -861,6 +864,12 @@ and new **required** members fail; added optional members and new types pass —
 `Inspect` mirrors `ScribeDebug.Inspect`: byte spans, decoded values, bit-field and
 endian annotations, `<absent: …>` markers for skipped/absent members, and
 `<truncated: …>` instead of erroring (capped at 20,000 lines).
+`InspectEntries` returns the same walk as data (`Offset`/`EndOffset`/`Path`/
+`Description`/`Preview`/`IsMarker`, markers at `-1`) for custom renderers such
+as hex viewers. `ScanFrames`/`ScanTaggedFields` are the diagnostic scanners
+behind capture tooling: they report offsets, header sizes, and declared
+lengths, flag a truncated (or, for tagged, out-of-order) final entry, and
+never fail on malformed input.
 
 ### Exporting schemas
 
@@ -919,7 +928,7 @@ hashes reproduce exactly; baselines use the identical text format and evolution 
 | `BitPack`, `*BitwiseExtensions`, `MemoryPartitioner`/`MemoryChunk`, `IInteractivePointer` | `PackUInt32`…, `ClearBit32`…, `GenerateChunks`…, `InteractivePointer` — full parity |
 | Converters (CRC32, LZ4, Brotli, named registry) | `CRC32Converter`, `LZ4Converter`, `MakeBrotliConverter` (pluggable codec), `RegisterConverter` — full parity (see codec note below) |
 | Framing, tagged envelopes, handshake (`ScribeProtocol`) | `io.Reader`/`io.Writer` framing incl. configurable length prefix, `WriteTagged`/`ReadTagged`, `LayoutHash`/`Fingerprint`/`EnsureCompatible` — full parity |
-| Diagnostics (`ScribeDebug`: layout, hash, baseline, inspect), `ScribeSchema` | `DumpLayout`, `LayoutHash`, `DumpBaseline`/`VerifyBaseline`/`BaselinesMatch`, `Inspect`, `ToJSONSchema`/`ToTypeScript` — full parity |
+| Diagnostics (`ScribeDebug`: layout, hash, baseline, inspect), `ScribeSchema` | `DumpLayout`, `LayoutHash`, `DumpBaseline`/`VerifyBaseline`/`BaselinesMatch`, `Inspect`/`InspectEntries`, `ScanFrames`/`ScanTaggedFields`, `ToJSONSchema`/`ToTypeScript`/`ToPython`/`ToGo`/`ToRust`/`ToDart`/`ToKotlin` — full parity |
 | Source generator + analyzer + code fixes (compile-time layer, SS1001–SS1016) | **Not ported, by platform shape** — Go has no Roslyn; models are validated when derived by reflection (first use) or at `DefineModel` time. There is no compile-time enforcement to mirror. |
 | `streamscribe` CLI tool | **Not ported as a binary** — its operations (inspect/schema/baseline/handshake) are library functions above; wrap them in your own command/CI step. |
 | `IBufferWriter<byte>` / span-pinning fast paths (`SerializeToSpan`, `TrySerializeToSpan`, `Deserialize<T>(ReadOnlySpan)`) | **Adapted** — Go has no caller-owned spans to pin into; `Serialize` returns a fresh `[]byte`, `Deserialize` accepts any `[]byte` (including sub-slices), and `ReadBytesMemory` gives zero-copy views. `GetSerializedSize` maps to `SerializedSize` (allocates; see above). |
@@ -969,7 +978,7 @@ Remaining by-platform-shape notes:
 - **Diagnostics**: `DumpLayout`, `DumpUnionLayout`, `LayoutHash`, `UnionLayoutHash`,
   `Fingerprint`, `UnionFingerprint`, `EnsureCompatible`, `EnsureUnionCompatible`,
   `CanonicalWhen`, `DumpBaseline`, `VerifyBaseline`, `BaselinesMatch`, `Inspect`
-- **Schema export**: `ToJSONSchema`, `ToTypeScript`
+- **Schema export**: `ToJSONSchema`, `ToTypeScript`, `ToPython`, `ToGo`, `ToRust`, `ToDart`, `ToKotlin`, `ToCSharp`, `ToProto`, `ToTypeScriptModel`, `ToPythonModel`, `ToGoModel` (annotated model definitions)
 - **Low-level codecs**: `CRC32`, `CRC32C`/`CRC32Castagnoli`, `CRC32Range`, `EncodeLZ4Block`,
   `DecodeLZ4Block`, `Float16FromBits`/`Float16ToBits`/`Float16FromFloat64`, `ParseDecimal`,
   `DecimalFromWords`/`DecimalToBits`, `ParseGuid`, `GuidFromBytes`/`GuidToBytes`, `HexToBytes`,
@@ -1048,6 +1057,7 @@ they cover, with the golden vectors in `testdata/`.
   framing.go      message framing (io.Reader/Writer) and tagged envelopes
   layout.go       dumpLayout, layoutHash, fingerprint/handshake
   schema.go       JSON Schema + TypeScript schema export
+  schema_langs.go Python/Go/Rust/Dart/Kotlin/C#/proto schema export
   debug.go        baselines + inspect (annotated dump)
   decimal.go, float16.go, guid.go, times.go, bytes.go   leaf codecs
 golden_test.go, reflect_test.go, example_test.go, benchmark_test.go

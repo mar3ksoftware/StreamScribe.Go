@@ -777,11 +777,11 @@ func ToCSharp(plan Plan) (string, error) {
 	b.WriteString("using System;\nusing System.Collections.Generic;\nusing StreamScribe.Serialization;\n\n")
 	for _, entry := range ordered {
 		if u, ok := entry.(*UnionDef); ok {
-			names := make([]string, 0, len(u.Cases))
+			b.WriteString("[ScribeSerializable]\n")
 			for _, tag := range sortedCasesList(u) {
-				names = append(names, ShortName(u.Cases[tag].Name))
+				b.WriteString(fmt.Sprintf("[ScribeUnionCase(%d, typeof(%s))]\n", tag, ShortName(u.Cases[tag].Name)))
 			}
-			b.WriteString("// " + ShortName(u.Name) + " is a union of: " + strings.Join(names, ", ") + ". On the wire it is discriminated by tag; there is no single C# class.\n\n")
+			b.WriteString("public abstract partial class " + ShortName(u.Name) + "\n{\n}\n\n")
 			continue
 		}
 		m := entry.(*ModelDef)

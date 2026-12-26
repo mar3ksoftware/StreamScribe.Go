@@ -996,6 +996,23 @@ Remaining by-platform-shape notes:
   `Endian`, `LengthPrefix`, `TextEncoding`, `IntFormat`, `ScribeOptions`, `ConverterContext`,
   `Decimal`, `Guid`, `Float16`, `TimeSpan`, `DateTimeOffset`
 
+## 3.3.0 additions
+
+- **Frame compression**: `FramingOptions.Compression = FrameCompressionLZ4`
+  wraps each frame payload (VarUInt32 original length + VarUInt32 compressed
+  length + LZ4 block) in the sync and stream framing helpers;
+  `CompressFramePayload`/`DecompressFramePayload` are exported. Default
+  remains none.
+- **JSON projection**: `SerializeJSON`/`DeserializeJSON` (+ `...Union` variants
+  and reflection helpers `SerializeJSONValue`/`UnmarshalJSONInto`) for
+  model/union roots (member names, `when` omitted when false, `optional`
+  omitted at default, unions as `{tag, value}`, base64 bytes, ISO string
+  times/guids; converter members and non-finite floats error).
+- **Schema IDL**: `ParseIDL(text)` parses the `.scribe` grammar into an
+  `IdlDocument` for `Plan` serialization and every exporter.
+- **Tagged preservation**: `ReadAllFields`/`WriteAllFields` round-trip
+  unknown fields in wire order.
+
 ## Build and test
 
 ```sh

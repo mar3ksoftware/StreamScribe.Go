@@ -1866,3 +1866,200 @@ func TestRobustnessTruncationsAndCorruptions(t *testing.T) {
 		}
 	}
 }
+
+// --- fix153: frame LZ4 compression, JSON projection, IDL, tagged preservation ---
+
+func TestLZ4CompressedFrames(t *testing.T) {
+	framing := &FramingOptions{Compression: FrameCompressionLZ4}
+	payload := []byte("compressible compressible payload payload")
+	writer := NewWireWriter()
+	mustNoErr(t, WriteMessageFrame(writer, payload, framing))
+	mustNoErr(t, WriteMessageFrame(writer, nil, framing))
+	frames, err := ReadMessageFrames(writer.ToBytes(), nil, framing)
+	mustNoErr(t, err)
+	if len(frames) != 2 {
+		t.Fatalf("frames = %d, want 2", len(frames))
+	}
+	checkBytes(t, frames[0], payload)
+	checkBytes(t, frames[1], []byte{})
+	empty, err := CompressFramePayload(nil, 0)
+	mustNoErr(t, err)
+	checkBytes(t, empty, []byte{0, 0})
+	back, err := DecompressFramePayload([]byte{0, 0}, 0)
+	mustNoErr(t, err)
+	checkBytes(t, back, []byte{})
+	if _, err := DecompressFramePayload([]byte{0, 0, 9}, 0); err == nil {
+		t.Fatal("expected trailing-bytes error")
+	}
+	compressed, err := CompressFramePayload(payload, 0)
+	mustNoErr(t, err)
+	if _, err := DecompressFramePayload(compressed, 4); err == nil {
+		t.Fatal("expected cap error")
+	}
+	// Stream (io.Reader/Writer) path through WriteFrame/ReadAllFrames.
+	var buf bytes.Buffer
+	mustNoErr(t, WriteFrame(&buf, payload, framing))
+	readBack, err := ReadAllFrames(&buf, nil, framing)
+	mustNoErr(t, err)
+	if len(readBack) != 1 {
+		t.Fatalf("stream frames = %d, want 1", len(readBack))
+	}
+	checkBytes(t, readBack[0], payload)
+}
+
+func TestJSONProjection(t *testing.T) {
+	inner := mustDefine(t, ModelDef{Name: "JsonInner", Fields: []FieldDef{
+		f1("Note", 0, TypeString),
+		f1("Score", 1, TypeFloat64),
+	}})
+	ping := mustDefine(t, ModelDef{Name: "JsonPing", Fields: []FieldDef{f1("Seq", 0, TypeInt32)}})
+	reading := mustDefine(t, ModelDef{Name: "JsonReading", Fields: []FieldDef{f1("Value", 0, TypeInt32)}})
+	signal := &UnionDef{Name: "JsonSignal", Cases: map[uint32]*ModelDef{1: ping, 2: reading}}
+	kind := f1("Kind", 1, TypeEnum)
+	kind.Enum = &EnumDef{Name: "JsonColor", Underlying: TypeByte, Values: map[string]any{"Red": 1, "Blue": 2}}
+	signalField := f1("Signal", 4, TypeUnion)
+	signalField.Union = signal
+	innerField := f1("Inner", 3, TypeModel)
+	innerField.Model = inner
+	tag := f1("Tag", 5, TypeString)
+	tag.Optional = true
+	outer := mustDefine(t, ModelDef{Name: "JsonOuter", Fields: []FieldDef{
+		f1("Id", 0, TypeInt32), kind, f1("Blob", 2, TypeBytes), innerField, signalField, tag,
+	}})
+	row := map[string]any{
+		"Id":     int32(42),
+		"Kind":   uint8(2),
+		"Blob":   []byte{1, 2, 250},
+		"Inner":  map[string]any{"Note": "hi", "Score": 1.5},
+		"Signal": UnionValue{Tag: 2, Value: map[string]any{"Value": int32(-7)}},
+		"Tag":    "",
+	}
+	text, err := SerializeJSON(outer, row)
+	mustNoErr(t, err)
+	if !strings.Contains(text, `"Blob":"AQL6"`) {
+		t.Fatalf("json missing base64 blob: %s", text)
+	}
+	if !strings.Contains(text, `"tag":"JsonReading"`) {
+		t.Fatalf("json missing union tag: %s", text)
+	}
+	if strings.Contains(text, `"Tag"`) {
+		t.Fatalf("json should omit optional Tag at default: %s", text)
+	}
+	back, err := DeserializeJSON(outer, []byte(text))
+	mustNoErr(t, err)
+	checkDeepEqual(t, back["Id"], int32(42))
+	checkDeepEqual(t, back["Kind"], uint8(2))
+	checkBytes(t, back["Blob"].([]byte), []byte{1, 2, 250})
+	checkDeepEqual(t, back["Inner"], map[string]any{"Note": "hi", "Score": 1.5})
+	checkDeepEqual(t, back["Signal"], UnionValue{Tag: 2, Value: map[string]any{"Value": int32(-7)}})
+	checkDeepEqual(t, back["Tag"], "")
+	// Root union round-trip.
+	unionText, err := SerializeJSONUnion(signal, UnionValue{Tag: 1, Value: map[string]any{"Seq": int32(9)}})
+	mustNoErr(t, err)
+	unionBack, err := DeserializeJSONUnion(signal, []byte(unionText))
+	mustNoErr(t, err)
+	checkDeepEqual(t, unionBack, UnionValue{Tag: 1, Value: map[string]any{"Seq": int32(9)}})
+	// Non-finite floats cannot be represented.
+	bad := map[string]any{
+		"Id": int32(1), "Kind": uint8(1), "Blob": []byte{},
+		"Inner":  map[string]any{"Note": "x", "Score": math.Inf(1)},
+		"Signal": UnionValue{Tag: 1, Value: map[string]any{"Seq": int32(1)}},
+	}
+	if _, err := SerializeJSON(outer, bad); err == nil {
+		t.Fatal("expected non-finite error")
+	}
+}
+
+func TestIDLParseAndRoundTrip(t *testing.T) {
+	doc, err := ParseIDL(`
+		enum Color : byte { Red = 1, Blue = 2 }
+		model Inner { 0: string note; 1: float score }
+		model Ping { 0: int32 seq }
+		union Signal { 1: Ping }
+		model Outer {
+		  0: int32 id
+		  1: Color kind
+		  2: bytes blob
+		  3: Inner inner
+		  4: Signal signal
+		  5: list<int32> values
+		  6: bool armed
+		  7: uint32 flags (bitOffset=0, bitWidth=3)
+		  7: uint32 mode (bitOffset=3, bitWidth=5)
+		  8: int32 extra (when="armed == true")
+		  9: string tail (optional)
+		}
+	`)
+	mustNoErr(t, err)
+	if len(doc.Models) != 3 || len(doc.Enums) != 1 || len(doc.Unions) != 1 {
+		t.Fatalf("doc = %d models, %d enums, %d unions", len(doc.Models), len(doc.Enums), len(doc.Unions))
+	}
+	var outer *ModelDef
+	for _, m := range doc.Models {
+		if m.Name == "Outer" {
+			outer = m
+		}
+	}
+	if outer == nil {
+		t.Fatal("Outer model not found")
+	}
+	defined := mustDefine(t, *outer)
+	row := map[string]any{
+		"id": int32(3), "kind": uint8(2), "blob": []byte{9, 8},
+		"inner":  map[string]any{"note": "n", "score": float32(2.5)},
+		"signal": UnionValue{Tag: 1, Value: map[string]any{"seq": int32(5)}},
+		"values": []any{int32(1), int32(2), int32(3)},
+		"armed":  true, "flags": uint32(5), "mode": uint32(17), "extra": int32(33), "tail": "",
+	}
+	round := mustDeserialize(t, defined, mustSerialize(t, defined, row))
+	checkDeepEqual(t, round, row)
+	csharp, err := ToCSharp(defined)
+	mustNoErr(t, err)
+	if !strings.Contains(csharp, "[ScribeField(0)]") {
+		t.Fatalf("csharp schema missing ScribeField(0):\n%s", csharp)
+	}
+	schema, err := ToJSONSchema(defined)
+	mustNoErr(t, err)
+	if !strings.Contains(schema, `"Outer"`) {
+		t.Fatalf("json schema missing Outer: %s", schema)
+	}
+	if _, err := ParseIDL("model Bad { 0: nosuchtype x }"); err == nil {
+		t.Fatal("expected unknown-type error")
+	}
+	if _, err := ParseIDL("model Bad { 0: int32 x (bogus=1) }"); err == nil {
+		t.Fatal("expected unknown-option error")
+	}
+	if _, err := ParseIDL("model Bad { 0: int32 x; 0: int32 y }"); err == nil {
+		t.Fatal("expected duplicate-order error")
+	}
+}
+
+func TestTaggedPreservation(t *testing.T) {
+	data, err := WriteTagged([]TaggedEntry{
+		{Tag: 2, Payload: []byte{20}},
+		{Tag: 1, Payload: []byte{10, 11}},
+		{Tag: 9, Payload: []byte{90}},
+	}, nil)
+	mustNoErr(t, err)
+	fields, err := ReadAllFields(data, nil)
+	mustNoErr(t, err)
+	if len(fields) != 3 || fields[0].Tag != 1 || fields[1].Tag != 2 || fields[2].Tag != 9 {
+		t.Fatalf("fields = %+v", fields)
+	}
+	checkBytes(t, fields[0].Payload, []byte{10, 11})
+	rewritten, err := WriteAllFields([]TaggedEntry{
+		{Tag: 1, Payload: []byte{10, 11}},
+		{Tag: 2, Payload: []byte{21}},
+		{Tag: 9, Payload: []byte{90}},
+	}, nil)
+	mustNoErr(t, err)
+	all, err := ReadTagged(rewritten, nil)
+	mustNoErr(t, err)
+	checkBytes(t, all[2], []byte{21})
+	if _, err := WriteAllFields([]TaggedEntry{{Tag: 2, Payload: nil}, {Tag: 1, Payload: nil}}, nil); err == nil {
+		t.Fatal("expected ordering error")
+	}
+	if _, err := WriteAllFields([]TaggedEntry{{Tag: 0, Payload: nil}}, nil); err == nil {
+		t.Fatal("expected tag-zero error")
+	}
+}

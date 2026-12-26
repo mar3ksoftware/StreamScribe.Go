@@ -6,6 +6,27 @@ frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `testdata/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.3.0
+
+- Frame compression: `FramingOptions.Compression = FrameCompressionLZ4` wraps
+  each frame payload (VarUInt32 original length + VarUInt32 compressed
+  length + LZ4 block) before the length prefix, in the sync and stream
+  framing helpers; `CompressFramePayload`/`DecompressFramePayload` are
+  exported. Default remains none; wire bytes with the default are unchanged.
+- JSON projection: `SerializeJSON`/`DeserializeJSON` (+ `...Union` variants and
+  the reflection helpers `SerializeJSONValue`/`UnmarshalJSONInto`) for
+  model/union roots: member names as properties, `when` members omitted when
+  false, `optional` members omitted at the type default, unions as
+  `{"tag": CaseName, "value": {...}}`, enums numeric, bytes base64,
+  guid/datetime/timespan/datetimeoffset/char strings; non-finite floats and
+  converter members throw `ScribeFormatError`.
+- Schema IDL: `ParseIDL` parses the `.scribe` text grammar into an
+  `IdlDocument{Models, Enums, Unions}` that feeds `Plan` serialization and
+  every schema exporter.
+- Tagged unknown-field preservation: `ReadAllFields`/`WriteAllFields`
+  read every field in wire order and rewrite them in the given order after
+  validation, so unknown fields survive a decode/modify/rewrite round-trip.
+
 ## 3.2.0
 
 - Scanners and structured inspect (parity with .NET 3.2.0):

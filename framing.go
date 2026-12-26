@@ -21,6 +21,19 @@ const (
 	FrameU32 FrameLengthPrefix = "u32"
 )
 
+// FrameCompression is the per-frame payload compression mode.
+type FrameCompression string
+
+// Frame compression modes.
+const (
+	// FrameCompressionNone writes payloads verbatim (the default).
+	FrameCompressionNone FrameCompression = "none"
+	// FrameCompressionLZ4 wraps each payload as VarUInt32 original length +
+	// VarUInt32 compressed length + LZ4 block (the .NET Compression = Lz4
+	// shape; the length prefix then covers the compressed bytes).
+	FrameCompressionLZ4 FrameCompression = "lz4"
+)
+
 // FramingOptions selects the width and byte order of the payload-length
 // prefix preceding each frame. The defaults (U32, little-endian) produce
 // frames byte-identical to earlier releases; narrower widths embed frames
@@ -34,27 +47,36 @@ type FramingOptions struct {
 	// Endian is the byte order for U16/U32 prefixes (U8 has none).
 	// "" means little-endian.
 	Endian Endian
+	// Compression is the per-frame payload compression: ""/FrameCompressionNone
+	// (default) writes payloads verbatim; FrameCompressionLZ4 LZ4-wraps each
+	// payload. Unknown values fail on write/read size paths that validate.
+	Compression FrameCompression
 }
 
 // DefaultFramingOptions is the U32 little-endian default.
 var DefaultFramingOptions = FramingOptions{LengthPrefix: FrameU32, Endian: EndianLittle}
 
 type resolvedFraming struct {
-	prefix     FrameLengthPrefix
-	endian     Endian
-	headerSize int
-	maxPayload uint64
+	prefix      FrameLengthPrefix
+	endian      Endian
+	headerSize  int
+	maxPayload  uint64
+	compression FrameCompression
 }
 
 func resolveFraming(options *FramingOptions) resolvedFraming {
 	prefix := FrameU32
 	endian := EndianLittle
+	compression := FrameCompressionNone
 	if options != nil {
 		if options.LengthPrefix != "" {
 			prefix = options.LengthPrefix
 		}
 		if options.Endian != "" {
 			endian = options.Endian
+		}
+		if options.Compression != "" {
+			compression = options.Compression
 		}
 	}
 	headerSize := 4
@@ -67,7 +89,79 @@ func resolveFraming(options *FramingOptions) resolvedFraming {
 		headerSize = 2
 		maxPayload = 0xffff
 	}
-	return resolvedFraming{prefix: prefix, endian: endian, headerSize: headerSize, maxPayload: maxPayload}
+	return resolvedFraming{prefix: prefix, endian: endian, headerSize: headerSize, maxPayload: maxPayload, compression: compression}
+}
+
+// framingCompressionError reports an unknown compression mode, if any.
+func (f resolvedFraming) framingCompressionError() error {
+	if f.compression != FrameCompressionNone && f.compression != FrameCompressionLZ4 {
+		return formatErrorf("Unknown frame compression %q; expected %q or %q.", string(f.compression), string(FrameCompressionNone), string(FrameCompressionLZ4))
+	}
+	return nil
+}
+
+// CompressFramePayload wraps a frame payload for LZ4 compression framing:
+// VarUInt32 original length + VarUInt32 compressed length + raw LZ4 block;
+// an empty payload is two zero prefixes. The original length is capped at
+// maxLength (a non-positive maxLength means DefaultMaxArrayLength),
+// mirroring the .NET CompressFramePayload.
+func CompressFramePayload(payload []byte, maxLength int) ([]byte, error) {
+	if maxLength <= 0 {
+		maxLength = DefaultMaxArrayLength
+	}
+	if len(payload) > maxLength {
+		return nil, formatErrorf("Frame payload of %d byte(s) exceeds the maximum of %d (MaxArrayLength) and cannot be LZ4-compressed.", len(payload), maxLength)
+	}
+	w := NewWireWriter()
+	if len(payload) == 0 {
+		w.WriteVarUInt32(0)
+		w.WriteVarUInt32(0)
+		return w.ToBytes(), nil
+	}
+	compressed := EncodeLZ4Block(payload)
+	w.WriteVarUInt32(uint32(len(payload)))
+	w.WriteVarUInt32(uint32(len(compressed)))
+	w.WriteBytes(compressed)
+	return w.ToBytes(), nil
+}
+
+// DecompressFramePayload reverses CompressFramePayload: it reads the two
+// VarUInt32 lengths (each capped at maxLength; non-positive means
+// DefaultMaxArrayLength), decodes the block, and rejects trailing bytes
+// after the compressed block.
+func DecompressFramePayload(payload []byte, maxLength int) ([]byte, error) {
+	if maxLength <= 0 {
+		maxLength = DefaultMaxArrayLength
+	}
+	r := NewWireReaderWithOptions(payload, &ScribeOptions{MaxArrayLength: maxLength})
+	originalLength, err := r.ReadVarUInt32()
+	if err != nil {
+		return nil, err
+	}
+	compressedLength, err := r.ReadVarUInt32()
+	if err != nil {
+		return nil, err
+	}
+	if uint64(originalLength) > uint64(maxLength) {
+		return nil, formatErrorf("Compressed frame declares an original length of %d byte(s), which exceeds the maximum of %d (MaxArrayLength).", originalLength, maxLength)
+	}
+	if uint64(compressedLength) > uint64(maxLength) {
+		return nil, formatErrorf("Compressed frame declares a compressed length of %d byte(s), which exceeds the maximum of %d (MaxArrayLength).", compressedLength, maxLength)
+	}
+	if originalLength == 0 && compressedLength == 0 {
+		if !r.AtEnd() {
+			return nil, formatErrorf("Compressed frame has trailing bytes after the LZ4 block.")
+		}
+		return []byte{}, nil
+	}
+	compressed, err := r.ReadBytesExact(int(compressedLength))
+	if err != nil {
+		return nil, err
+	}
+	if !r.AtEnd() {
+		return nil, formatErrorf("Compressed frame has trailing bytes after the LZ4 block.")
+	}
+	return DecodeLZ4Block(compressed, int(originalLength), maxLength)
 }
 
 func checkFramePayloadLength(length int, framing resolvedFraming) error {
@@ -89,14 +183,25 @@ func writeFrameLengthTo(w *WireWriter, length int, framing resolvedFraming) {
 }
 
 // WriteMessageFrame writes one frame (payload-length prefix + payload) to a
-// WireWriter.
+// WireWriter. With FrameCompressionLZ4 the payload is LZ4-wrapped first.
 func WriteMessageFrame(w *WireWriter, payload []byte, framing *FramingOptions) error {
 	resolved := resolveFraming(framing)
-	if err := checkFramePayloadLength(len(payload), resolved); err != nil {
+	if err := resolved.framingCompressionError(); err != nil {
 		return err
 	}
-	writeFrameLengthTo(w, len(payload), resolved)
-	w.WriteBytes(payload)
+	effective := payload
+	if resolved.compression == FrameCompressionLZ4 {
+		var err error
+		effective, err = CompressFramePayload(payload, DefaultMaxArrayLength)
+		if err != nil {
+			return err
+		}
+	}
+	if err := checkFramePayloadLength(len(effective), resolved); err != nil {
+		return err
+	}
+	writeFrameLengthTo(w, len(effective), resolved)
+	w.WriteBytes(effective)
 	return nil
 }
 
@@ -105,6 +210,10 @@ func WriteMessageFrame(w *WireWriter, payload []byte, framing *FramingOptions) e
 // truncated headers/payloads fail.
 func ReadMessageFrames(data []byte, options *ScribeOptions, framing *FramingOptions) ([][]byte, error) {
 	resolved := resolveFraming(framing)
+	if err := resolved.framingCompressionError(); err != nil {
+		return nil, err
+	}
+	maxLength := ResolveOptions(options).MaxArrayLength
 	r := NewWireReaderWithOptions(data, options)
 	var frames [][]byte
 	for !r.AtEnd() {
@@ -115,9 +224,16 @@ func ReadMessageFrames(data []byte, options *ScribeOptions, framing *FramingOpti
 		if _, err := r.CheckLength(length); err != nil {
 			return nil, err
 		}
-		payload, err := r.ReadBytesExact(length)
+		raw, err := r.ReadBytesExact(length)
 		if err != nil {
 			return nil, err
+		}
+		payload := raw
+		if resolved.compression == FrameCompressionLZ4 {
+			payload, err = DecompressFramePayload(raw, maxLength)
+			if err != nil {
+				return nil, err
+			}
 		}
 		frames = append(frames, payload)
 	}
@@ -194,6 +310,8 @@ func (f FrameInfo) TotalLength() int64 { return int64(f.HeaderLength) + int64(f.
 
 // ScanFrames scans concatenated length-prefixed frames without decoding
 // payloads (see FrameInfo). A nil framing is the U32 little-endian default.
+// With FrameCompressionLZ4 the declared lengths and payload slices are the
+// compressed on-wire bytes.
 func ScanFrames(data []byte, framing *FramingOptions) []FrameInfo {
 	resolved := resolveFraming(framing)
 	out := []FrameInfo{}
@@ -253,6 +371,9 @@ func (fr *frameReader) readFrame(maxLength int, framing resolvedFraming) ([]byte
 		}
 		return nil, err
 	}
+	if framing.compression == FrameCompressionLZ4 {
+		return DecompressFramePayload(payload, maxLength)
+	}
 	return payload, nil
 }
 
@@ -260,12 +381,23 @@ func (fr *frameReader) readFrame(maxLength int, framing resolvedFraming) ([]byte
 // (ScribeFraming.WriteMessageAsync's Go form).
 func WriteFrame(w io.Writer, payload []byte, framing *FramingOptions) error {
 	resolved := resolveFraming(framing)
-	if err := checkFramePayloadLength(len(payload), resolved); err != nil {
+	if err := resolved.framingCompressionError(); err != nil {
+		return err
+	}
+	effective := payload
+	if resolved.compression == FrameCompressionLZ4 {
+		var err error
+		effective, err = CompressFramePayload(payload, DefaultMaxArrayLength)
+		if err != nil {
+			return err
+		}
+	}
+	if err := checkFramePayloadLength(len(effective), resolved); err != nil {
 		return err
 	}
 	buf := NewWireWriter()
-	writeFrameLengthTo(buf, len(payload), resolved)
-	buf.WriteBytes(payload)
+	writeFrameLengthTo(buf, len(effective), resolved)
+	buf.WriteBytes(effective)
 	_, err := w.Write(buf.ToBytes())
 	return err
 }
@@ -283,8 +415,12 @@ func WriteModelFrame(w io.Writer, model *ModelDef, row map[string]any, options *
 // ReadFrame reads exactly one frame from r. A clean end of input before any
 // header byte yields io.EOF.
 func ReadFrame(r io.Reader, options *ScribeOptions, framing *FramingOptions) ([]byte, error) {
+	resolved := resolveFraming(framing)
+	if err := resolved.framingCompressionError(); err != nil {
+		return nil, err
+	}
 	fr := newFrameReader(r)
-	return fr.readFrame(ResolveOptions(options).MaxArrayLength, resolveFraming(framing))
+	return fr.readFrame(ResolveOptions(options).MaxArrayLength, resolved)
 }
 
 // ReadModelFrame reads one frame and deserializes it as a model
@@ -303,6 +439,9 @@ func ReadFrames(r io.Reader, options *ScribeOptions, framing *FramingOptions, fn
 	fr := newFrameReader(r)
 	maxLength := ResolveOptions(options).MaxArrayLength
 	resolved := resolveFraming(framing)
+	if err := resolved.framingCompressionError(); err != nil {
+		return err
+	}
 	for {
 		frame, err := fr.readFrame(maxLength, resolved)
 		if err == io.EOF {
@@ -481,6 +620,77 @@ func ReadTaggedWithOptions(data []byte, options *TaggedOptions, limits *ScribeOp
 // limits).
 func ReadTagged(data []byte, options *TaggedOptions) (map[uint32][]byte, error) {
 	return ReadTaggedWithOptions(data, options, nil)
+}
+
+// ReadAllFields reads every field of a tagged message in wire order,
+// including tags this caller does not understand, with payloads copied
+// out — the building block for preserving unknown fields across a
+// decode/rewrite round-trip. Validation mirrors ReadTaggedWithOptions:
+// strictly increasing positive tags, truncation fails, and the whole
+// message is capped at MaxArrayLength when limits is non-nil.
+func ReadAllFields(data []byte, limits *ScribeOptions) ([]TaggedEntry, error) {
+	if limits != nil {
+		maxLen := ResolveOptions(limits).MaxArrayLength
+		if len(data) > maxLen {
+			return nil, formatErrorf("Tagged message exceeds MaxArrayLength.")
+		}
+	}
+	r := NewWireReader(data)
+	out := []TaggedEntry{}
+	var prev uint32
+	for !r.AtEnd() {
+		if r.Remaining() < 8 {
+			return nil, truncatedErrorf("Truncated tagged field header.")
+		}
+		tag, err := r.ReadUInt32(EndianLittle)
+		if err != nil {
+			return nil, err
+		}
+		length, err := r.ReadUInt32(EndianLittle)
+		if err != nil {
+			return nil, err
+		}
+		if tag <= prev {
+			return nil, formatErrorf("Tagged fields must use positive, strictly increasing tags.")
+		}
+		if uint64(length) > uint64(r.Remaining()) {
+			return nil, truncatedErrorf("Truncated tagged field payload.")
+		}
+		payload, err := r.ReadBytesExact(int(length))
+		if err != nil {
+			return nil, err
+		}
+		prev = tag
+		out = append(out, TaggedEntry{Tag: tag, Payload: payload})
+	}
+	return out, nil
+}
+
+// WriteAllFields writes tagged fields in the given order: unlike
+// WriteTagged (which sorts entries), the slice is emitted exactly as
+// provided after validating strictly increasing positive tags, so unknown
+// fields survive a decode/modify/rewrite round-trip in their original
+// positions. Tag zero and reserved tags are refused.
+func WriteAllFields(entries []TaggedEntry, reservedTags []uint32) ([]byte, error) {
+	reserved := tagSet(reservedTags)
+	w := NewWireWriter()
+	var prev uint32
+	for _, e := range entries {
+		if e.Tag == 0 {
+			return nil, formatErrorf("Tag zero is reserved.")
+		}
+		if reserved != nil && reserved[e.Tag] {
+			return nil, formatErrorf("Tag %d is reserved and must not be written.", e.Tag)
+		}
+		if e.Tag <= prev {
+			return nil, formatErrorf("Tagged fields must use positive, strictly increasing tags.")
+		}
+		prev = e.Tag
+		w.WriteUInt32(e.Tag, EndianLittle)
+		w.WriteUInt32(uint32(len(e.Payload)), EndianLittle)
+		w.WriteBytes(e.Payload)
+	}
+	return w.ToBytes(), nil
 }
 
 // TaggedFieldInfo is one field found by ScanTaggedFields: where a tagged

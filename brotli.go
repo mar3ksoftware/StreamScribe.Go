@@ -47,13 +47,13 @@ func (c brotliConverterImpl) resolveCodec() (BrotliCodec, error) {
 // bytes members: VarUInt32 compressed length, then the raw Brotli stream.
 // maxArrayLength <= 0 means the default 1,000,000. codec may be nil, in
 // which case writes/reads fail with a clear "codec unavailable" error.
-func MakeBrotliConverter(maxArrayLength int, codec BrotliCodec) Converter {
+func MakeBrotliConverter(maxArrayLength int, codec BrotliCodec) ScribeConverter {
 	return brotliConverterImpl{maxArrayLength: maxArrayLength, codec: codec}
 }
 
 // BrotliConverter is the default Brotli converter instance (1,000,000 caps).
 // It has no codec: configure one with MakeBrotliConverter.
-var BrotliConverter Converter = brotliConverterImpl{maxArrayLength: DefaultMaxArrayLength}
+var BrotliConverter ScribeConverter = brotliConverterImpl{maxArrayLength: DefaultMaxArrayLength}
 
 // Write encodes the payload as compressed length + raw Brotli stream.
 func (c brotliConverterImpl) Write(w *WireWriter, value any, _ ConverterContext) error {

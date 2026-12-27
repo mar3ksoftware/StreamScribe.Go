@@ -488,13 +488,13 @@ func previewValue(value any, hint string) string {
 		return truncatePreview(formatJSFloat(float64(n), 32))
 	case float64:
 		return truncatePreview(formatJSFloat(n, 64))
-	case Decimal:
+	case ScribeDecimal:
 		return truncatePreview(n.String())
 	case Guid:
 		return truncatePreview(n.String())
 	case TimeSpan:
 		return truncatePreview(formatTimeSpanTicks(int64(n)))
-	case DateTimeOffset:
+	case ScribeDateTimeOffset:
 		return truncatePreview(n.String())
 	case time.Time:
 		ticks := n.UnixMilli()*TicksPerMillisecond + Epoch1970Ticks
@@ -504,13 +504,13 @@ func previewValue(value any, hint string) string {
 	}
 }
 
-// InspectEntry is one structured row of an inspect walk: a decoded member
+// ScribeInspectEntry is one structured row of an inspect walk: a decoded member
 // (or a marker for absent/truncated data) with its byte span in the
 // inspected buffer. It is the data behind Inspect's text dump, for callers
 // that render, filter, or navigate the decode themselves. Spans are
 // half-open [Offset, EndOffset) ranges; nested members repeat the parent
 // span or their own sub-range exactly as the text dump reports them.
-type InspectEntry struct {
+type ScribeInspectEntry struct {
 	// Offset is the byte offset where this entry starts, or -1 for
 	// markers, which consume no bytes and have no span.
 	Offset int
@@ -535,14 +535,13 @@ type InspectEntry struct {
 
 type inspectWalk struct {
 	output  strings.Builder
-	entries []InspectEntry
+	entries []ScribeInspectEntry
 	lines   int
 	capped  bool
 	reader  *WireReader
 	data    []byte
 	options ScribeOptions
 }
-
 func (w *inspectWalk) hexSpan(start, end int) string {
 	from := start
 	if from > len(w.data) {
@@ -574,7 +573,7 @@ func (w *inspectWalk) line(start, end int, path, description string, preview *st
 	if w.lines >= maxInspectLines {
 		w.capped = true
 		w.output.WriteString("<... truncated: too many entries>\n")
-		w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
+		w.entries = append(w.entries, ScribeInspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
 		return
 	}
 	w.lines++
@@ -582,7 +581,7 @@ func (w *inspectWalk) line(start, end int, path, description string, preview *st
 	if preview != nil {
 		previewText = *preview
 	}
-	w.entries = append(w.entries, InspectEntry{Offset: start, EndOffset: end, Path: path, Description: description, Preview: previewText, IsMarker: false})
+	w.entries = append(w.entries, ScribeInspectEntry{Offset: start, EndOffset: end, Path: path, Description: description, Preview: previewText, IsMarker: false})
 	text := fmt.Sprintf("%04x..%04x  %s : %s", start, end, path, description)
 	if preview != nil {
 		text += " = " + *preview
@@ -600,11 +599,11 @@ func (w *inspectWalk) marker(path, note string) {
 	if w.lines >= maxInspectLines {
 		w.capped = true
 		w.output.WriteString("<... truncated: too many entries>\n")
-		w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
+		w.entries = append(w.entries, ScribeInspectEntry{Offset: -1, EndOffset: -1, Path: "", Description: "truncated: too many entries", Preview: "", IsMarker: true})
 		return
 	}
 	w.lines++
-	w.entries = append(w.entries, InspectEntry{Offset: -1, EndOffset: -1, Path: path, Description: note, Preview: "", IsMarker: true})
+	w.entries = append(w.entries, ScribeInspectEntry{Offset: -1, EndOffset: -1, Path: path, Description: note, Preview: "", IsMarker: true})
 	w.output.WriteString(fmt.Sprintf("----..----  %s : <%s>\n", path, note))
 }
 func strPtr(s string) *string { return &s }
@@ -756,7 +755,7 @@ func (w *inspectWalk) member(field *FieldDef, model *ModelDef, path string, valu
 		hint = UnderlyingOf(&field.TypeOptions)
 	}
 
-	if field.ConverterName != "" && field.Converter == nil {
+	if field.ConverterName != "" && field.ScribeConverter == nil {
 		start := w.reader.Position()
 		converter, err := ResolveNamedConverter(field.ConverterName, field.Type, field.Name)
 		if err != nil {
@@ -769,13 +768,13 @@ func (w *inspectWalk) member(field *FieldDef, model *ModelDef, path string, valu
 		w.line(start, w.reader.Position(), at, fmt.Sprintf("inline converter '%s'", field.ConverterName), strPtr(previewValue(value, hint)))
 		return value, nil
 	}
-	if field.Converter != nil {
+	if field.ScribeConverter != nil {
 		start := w.reader.Position()
-		value, err := field.Converter.Read(w.reader, ConverterContext{Endian: endian, Options: w.options})
+		value, err := field.ScribeConverter.Read(w.reader, ConverterContext{Endian: endian, Options: w.options})
 		if err != nil {
 			return nil, err
 		}
-		name := field.Converter.Name()
+		name := field.ScribeConverter.Name()
 		if name == "" {
 			name = "custom"
 		}
@@ -1083,10 +1082,10 @@ func Inspect(plan Plan, data []byte, options *ScribeOptions) (string, error) {
 }
 
 // InspectEntries decodes data as plan (a *ModelDef or *UnionDef) and returns
-// the structured equivalent of Inspect: one InspectEntry per member, in
+// the structured equivalent of Inspect: one ScribeInspectEntry per member, in
 // stream order, with markers for absent/truncated data. Text rendering and
 // error behavior are identical to Inspect.
-func InspectEntries(plan Plan, data []byte, options *ScribeOptions) ([]InspectEntry, error) {
+func InspectEntries(plan Plan, data []byte, options *ScribeOptions) ([]ScribeInspectEntry, error) {
 	walk, err := inspectCore(plan, data, options)
 	if err != nil {
 		return nil, err
@@ -1109,7 +1108,7 @@ func inspectCore(plan Plan, data []byte, options *ScribeOptions) (*inspectWalk, 
 	err := walk.plan(plan, label, 0)
 	if err != nil {
 		var fatal *fatalInspectError
-		var trunc *TruncatedError
+		var trunc *ScribeTruncatedInputError
 		if errors.As(err, &fatal) {
 			return nil, err
 		} else if errors.As(err, &trunc) {

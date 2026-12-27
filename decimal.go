@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// Decimal is the Go analogue of .NET's decimal: a 96-bit non-negative
+// ScribeDecimal is the Go analogue of .NET's decimal: a 96-bit non-negative
 // mantissa, a scale of 0..28 and a sign. The value is
 // ±mantissa × 10^-scale. It is the schema-API value type for "decimal"
 // members; the wire codec also accepts decimal strings and integers.
-type Decimal struct {
+type ScribeDecimal struct {
 	Lo       uint32
 	Mid      uint32
 	Hi       uint32
@@ -20,13 +20,13 @@ type Decimal struct {
 }
 
 // ZeroDecimal is the decimal zero (scale 0).
-var ZeroDecimal = Decimal{}
+var ZeroDecimal = ScribeDecimal{}
 
-// DecimalFromWords builds a Decimal from the four .NET GetBits words
+// DecimalFromWords builds a ScribeDecimal from the four .NET GetBits words
 // (lo, mid, hi, flags). Flags: bit 31 = sign, bits 16-23 = scale.
-func DecimalFromWords(words [4]int32) Decimal {
+func DecimalFromWords(words [4]int32) ScribeDecimal {
 	flags := uint32(words[3])
-	return Decimal{
+	return ScribeDecimal{
 		Lo:       uint32(words[0]),
 		Mid:      uint32(words[1]),
 		Hi:       uint32(words[2]),
@@ -37,12 +37,12 @@ func DecimalFromWords(words [4]int32) Decimal {
 
 // DecimalFromBits is an alias for DecimalFromWords taking the words as
 // separate arguments (the TypeScript port's helper shape).
-func DecimalFromBits(lo, mid, hi, flags int32) Decimal {
+func DecimalFromBits(lo, mid, hi, flags int32) ScribeDecimal {
 	return DecimalFromWords([4]int32{lo, mid, hi, flags})
 }
 
 // Words returns the four .NET GetBits words (lo, mid, hi, flags).
-func (d Decimal) Words() [4]int32 {
+func (d ScribeDecimal) Words() [4]int32 {
 	flags := uint32(d.Scale) << 16
 	if d.Negative {
 		flags |= 1 << 31
@@ -51,10 +51,10 @@ func (d Decimal) Words() [4]int32 {
 }
 
 // Bits is an alias for Words.
-func (d Decimal) Bits() [4]int32 { return d.Words() }
+func (d ScribeDecimal) Bits() [4]int32 { return d.Words() }
 
 // Mantissa returns the 96-bit mantissa as a big integer.
-func (d Decimal) Mantissa() *big.Int {
+func (d ScribeDecimal) Mantissa() *big.Int {
 	m := new(big.Int).SetUint64(uint64(d.Hi))
 	m.Lsh(m, 32)
 	m.Or(m, new(big.Int).SetUint64(uint64(d.Mid)))
@@ -65,7 +65,7 @@ func (d Decimal) Mantissa() *big.Int {
 
 // String formats the decimal exactly (trailing zeros of the scale are kept,
 // like .NET's decimal.ToString with its stored scale).
-func (d Decimal) String() string {
+func (d ScribeDecimal) String() string {
 	digits := d.Mantissa().String()
 	if d.Scale > 0 {
 		scale := int(d.Scale)
@@ -83,9 +83,9 @@ func (d Decimal) String() string {
 var decimalMaxMantissa = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 96), big.NewInt(1))
 
 // ParseDecimal parses an exact decimal string ("123.45", "-0.001") to a
-// Decimal. Exponents are rejected, the scale must be <= 28 and the mantissa
+// ScribeDecimal. Exponents are rejected, the scale must be <= 28 and the mantissa
 // must fit in 96 bits.
-func ParseDecimal(text string) (Decimal, error) {
+func ParseDecimal(text string) (ScribeDecimal, error) {
 	t := strings.TrimSpace(text)
 	neg := false
 	if strings.HasPrefix(t, "-") {
@@ -100,27 +100,27 @@ func ParseDecimal(text string) (Decimal, error) {
 		intPart = t[:dot]
 		fracPart = t[dot+1:]
 		if strings.Contains(fracPart, ".") {
-			return Decimal{}, formatErrorf("Invalid decimal string: %s", text)
+			return ScribeDecimal{}, formatErrorf("Invalid decimal string: %s", text)
 		}
 	}
 	if !isDecimalDigits(intPart) || (fracPart != "" && !isDecimalDigits(fracPart)) || intPart == "" {
-		return Decimal{}, formatErrorf("Invalid decimal string: %s", text)
+		return ScribeDecimal{}, formatErrorf("Invalid decimal string: %s", text)
 	}
 	if len(fracPart) > 28 {
-		return Decimal{}, formatErrorf("Decimal scale %d exceeds 28: %s", len(fracPart), text)
+		return ScribeDecimal{}, formatErrorf("ScribeDecimal scale %d exceeds 28: %s", len(fracPart), text)
 	}
 	mantissa, ok := new(big.Int).SetString(intPart+fracPart, 10)
 	if !ok {
-		return Decimal{}, formatErrorf("Invalid decimal string: %s", text)
+		return ScribeDecimal{}, formatErrorf("Invalid decimal string: %s", text)
 	}
 	if mantissa.Cmp(decimalMaxMantissa) > 0 {
-		return Decimal{}, formatErrorf("Decimal mantissa overflows 96 bits: %s", text)
+		return ScribeDecimal{}, formatErrorf("ScribeDecimal mantissa overflows 96 bits: %s", text)
 	}
 	lo := uint32(new(big.Int).And(mantissa, big.NewInt(0xffffffff)).Uint64())
 	m := new(big.Int).Rsh(mantissa, 32)
 	mid := uint32(new(big.Int).And(m, big.NewInt(0xffffffff)).Uint64())
 	hi := uint32(new(big.Int).Rsh(mantissa, 64).Uint64())
-	return Decimal{Lo: lo, Mid: mid, Hi: hi, Scale: uint8(len(fracPart)), Negative: neg}, nil
+	return ScribeDecimal{Lo: lo, Mid: mid, Hi: hi, Scale: uint8(len(fracPart)), Negative: neg}, nil
 }
 
 func isDecimalDigits(s string) bool {
@@ -135,14 +135,14 @@ func isDecimalDigits(s string) bool {
 	return true
 }
 
-// DecimalFromInt64 builds a Decimal from an integer (scale 0).
-func DecimalFromInt64(v int64) Decimal {
+// DecimalFromInt64 builds a ScribeDecimal from an integer (scale 0).
+func DecimalFromInt64(v int64) ScribeDecimal {
 	return ParseDecimalInt(v)
 }
 
 // ParseDecimalInt is DecimalFromInt64 (kept separate so both natural call
 // shapes exist).
-func ParseDecimalInt(v int64) Decimal {
+func ParseDecimalInt(v int64) ScribeDecimal {
 	neg := v < 0
 	var uv uint64
 	if neg {
@@ -150,7 +150,7 @@ func ParseDecimalInt(v int64) Decimal {
 	} else {
 		uv = uint64(v)
 	}
-	return Decimal{
+	return ScribeDecimal{
 		Lo:       uint32(uv),
 		Mid:      uint32(uv >> 32),
 		Scale:    0,
@@ -168,7 +168,7 @@ func DecimalToBits(text string) ([4]int32, error) {
 	return d.Words(), nil
 }
 
-// DecimalFromStringValue formats Decimal words (lo, mid, hi, flags) — alias
+// DecimalFromStringValue formats ScribeDecimal words (lo, mid, hi, flags) — alias
 // kept for parity with the TypeScript decimalFromBits helper: it returns the
 // exact decimal string.
 func DecimalStringFromWords(words [4]int32) string {

@@ -23,8 +23,8 @@
 // Type inference from the Go field type: bool, string, []byte (bytes),
 // sized ints/uints (int8→sbyte, uint8→byte, ...; plain int→int64 kind,
 // uint→uint64 kind, rune is int32 unless kind=char), float32/float64,
-// Float16 (float16), Decimal, Guid, time.Time (datetime), TimeSpan
-// (timespan; time.Duration also maps here), DateTimeOffset, named integer
+// Float16 (float16), ScribeDecimal, Guid, time.Time (datetime), TimeSpan
+// (timespan; time.Duration also maps here), ScribeDateTimeOffset, named integer
 // types (enum kind, underlying from the Go kind, stable name = the Go type
 // string; implement EnumValues() map[string]any for named When literals),
 // slices (array), structs (nested model). Pointer fields are optional
@@ -52,7 +52,7 @@ type reflectField struct {
 	def      FieldDef
 	goType   reflect.Type // declared field type (may be a pointer)
 	elemType reflect.Type // dereferenced type for pointers
-	index    int          // struct field index
+	path     []int        // struct field index path (len > 1 only for flattened embedded fields)
 	isPtr    bool
 }
 
@@ -66,10 +66,10 @@ var reflectModelCache sync.Map // reflect.Type -> *reflectModel
 
 var (
 	typeGuid           = reflect.TypeOf(Guid{})
-	typeDecimal        = reflect.TypeOf(Decimal{})
+	typeDecimal        = reflect.TypeOf(ScribeDecimal{})
 	typeTimeSpan       = reflect.TypeOf(TimeSpan(0))
 	typeFloat16        = reflect.TypeOf(Float16(0))
-	typeDateTimeOffset = reflect.TypeOf(DateTimeOffset{})
+	typeDateTimeOffset = reflect.TypeOf(ScribeDateTimeOffset{})
 	typeTime           = reflect.TypeOf(time.Time{})
 	typeDuration       = reflect.TypeOf(time.Duration(0))
 	typeBytes          = reflect.TypeOf([]byte(nil))
@@ -127,6 +127,12 @@ func reflectModelFor(t reflect.Type, stack map[reflect.Type]bool) (*reflectModel
 		if err != nil {
 			return nil, err
 		}
+		if opts.flatten {
+			if err := flattenField(t, sf, i, opts, stack, &rfields); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		rf, err := deriveField(t, sf, i, opts, stack)
 		if err != nil {
 			return nil, err
@@ -155,6 +161,61 @@ func reflectModelFor(t reflect.Type, stack map[reflect.Type]bool) (*reflectModel
 	return rm, nil
 }
 
+// flattenField splices an embedded/named struct field tagged
+// `scribe:"flatten"` into the owner model: the sub-struct's scribe
+// fields become members of the outer model (their own tags and
+// explicit orders preserved), and values are read/written through
+// the outer field. Nil embedded pointers read as zero values and are
+// allocated on write.
+func flattenField(owner reflect.Type, sf reflect.StructField, index int, o scribeTagOptions, stack map[reflect.Type]bool, out *[]reflectField) error {
+	if o.hasOrder || o.optional || o.format != "" || o.prefix != "" || o.endian != "" || o.encoding != "" ||
+		o.hasWhen || o.hasCountFrom || o.hasPad || o.hasFixed || o.bitOffset != 0 || o.bitWidth != 0 ||
+		o.converterName != "" || o.unionName != "" || o.collection != "" || o.kindOverride != "" {
+		return formatErrorf("Field '%s' in model '%s': 'flatten' cannot be combined with other scribe options; put options on the inner struct's fields.", sf.Name, owner.String())
+	}
+	elem := sf.Type
+	for elem.Kind() == reflect.Pointer {
+		elem = elem.Elem()
+	}
+	if elem.Kind() != reflect.Struct {
+		return formatErrorf("Field '%s' in model '%s': 'flatten' needs a struct (or pointer to struct) field, got %s.", sf.Name, owner.String(), sf.Type.String())
+	}
+	sub, err := reflectModelFor(elem, stack)
+	if err != nil {
+		return err
+	}
+	if len(sub.fields) == 0 {
+		return formatErrorf("Field '%s' in model '%s': flattened type '%s' has no scribe fields.", sf.Name, owner.String(), elem.String())
+	}
+	for _, sf2 := range sub.fields {
+		nf := sf2
+		nf.path = append([]int{index}, sf2.path...)
+		*out = append(*out, nf)
+	}
+	return nil
+}
+
+// fieldByPath walks a struct field index path (through embedded
+// fields). With create=true, nil intermediate pointers are allocated
+// (write side); otherwise an invalid Value marks a nil embed (read
+// side zero value).
+func fieldByPath(rv reflect.Value, path []int, create bool) reflect.Value {
+	cur := rv
+	for _, idx := range path {
+		for cur.Kind() == reflect.Pointer {
+			if cur.IsNil() {
+				if !create {
+					return reflect.Value{}
+				}
+				cur.Set(reflect.New(cur.Type().Elem()))
+			}
+			cur = cur.Elem()
+		}
+		cur = cur.Field(idx)
+	}
+	return cur
+}
+
 func sortReflectFields(fields []reflectField) {
 	// Stable insertion by (order, bitoffset) — field counts are small.
 	for i := 1; i < len(fields); i++ {
@@ -173,9 +234,9 @@ type scribeTagOptions struct {
 	order         int
 	hasOrder      bool
 	format        IntFormat
-	prefix        LengthPrefix
+	prefix        ScribeLengthPrefix
 	endian        Endian
-	encoding      TextEncoding
+	encoding      ScribeTextEncoding
 	countFrom     string
 	when          string
 	optional      bool
@@ -189,6 +250,7 @@ type scribeTagOptions struct {
 	unionName     string
 	collection    string
 	kindOverride  string
+	flatten       bool
 	hasWhen       bool
 	hasCountFrom  bool
 }
@@ -210,6 +272,10 @@ func parseScribeTag(tag, fieldName string) (scribeTagOptions, error) {
 		}
 		if token == "optional" {
 			o.optional = true
+			continue
+		}
+		if token == "flatten" {
+			o.flatten = true
 			continue
 		}
 		eq := strings.IndexByte(token, '=')
@@ -304,7 +370,7 @@ func normalizeFormatName(v string) IntFormat {
 	}
 }
 
-func normalizePrefixName(v string) LengthPrefix {
+func normalizePrefixName(v string) ScribeLengthPrefix {
 	switch strings.ToLower(v) {
 	case "varuint32", "varint", "var":
 		return PrefixVarUInt32
@@ -317,7 +383,7 @@ func normalizePrefixName(v string) LengthPrefix {
 	case "none":
 		return PrefixNone
 	default:
-		return LengthPrefix(v)
+		return ScribeLengthPrefix(v)
 	}
 }
 
@@ -330,7 +396,7 @@ func normalizeEndianName(v string) Endian {
 	}
 }
 
-func normalizeEncodingName(v string) TextEncoding {
+func normalizeEncodingName(v string) ScribeTextEncoding {
 	switch strings.ToLower(v) {
 	case "utf8", "utf-8":
 		return EncUTF8
@@ -341,7 +407,7 @@ func normalizeEncodingName(v string) TextEncoding {
 	case "utf16", "utf-16":
 		return EncUTF16
 	default:
-		return TextEncoding(v)
+		return ScribeTextEncoding(v)
 	}
 }
 
@@ -401,7 +467,7 @@ func deriveField(owner reflect.Type, sf reflect.StructField, index int, o scribe
 	if isPtr && (fd.BitWidth > 0) {
 		return reflectField{}, formatErrorf("Pointer bit field '%s' in model '%s' is not supported; bit fields cannot be optional.", sf.Name, owner.String())
 	}
-	return reflectField{def: fd, goType: goType, elemType: elemType, index: index, isPtr: isPtr}, nil
+	return reflectField{def: fd, goType: goType, elemType: elemType, path: []int{index}, isPtr: isPtr}, nil
 }
 
 // hasExplicitOrder is tracked on FieldDef while deriving (stripped before
@@ -615,8 +681,11 @@ func (rm *reflectModel) toRow(rv reflect.Value) (map[string]any, map[string]bool
 	row := make(map[string]any, len(rm.fields))
 	present := make(map[string]bool, len(rm.fields))
 	for _, rf := range rm.fields {
-		fv := rv.Field(rf.index)
-		if rf.isPtr {
+		fv := fieldByPath(rv, rf.path, false)
+		if !fv.IsValid() {
+			// Nil embedded pointer on the flatten path: zero value.
+			fv = reflect.Zero(rf.elemType)
+		} else if rf.isPtr {
 			if fv.IsNil() {
 				row[rf.def.Name] = nil
 				continue
@@ -771,8 +840,8 @@ func scalarRowValue(rv reflect.Value, fd *FieldDef) any {
 	case reflect.Float64:
 		return rv.Float()
 	case reflect.Struct:
-		// Special named structs reach here by kind: time.Time, Decimal,
-		// DateTimeOffset values are carried as-is.
+		// Special named structs reach here by kind: time.Time, ScribeDecimal,
+		// ScribeDateTimeOffset values are carried as-is.
 		return rv.Interface()
 	case reflect.Array:
 		// Guid handled above; other arrays were routed to TypeBytes.
@@ -787,7 +856,7 @@ func scalarRowValue(rv reflect.Value, fd *FieldDef) any {
 // stay nil).
 func (rm *reflectModel) assignRow(dst reflect.Value, row map[string]any, present map[string]bool) error {
 	for _, rf := range rm.fields {
-		fv := dst.Field(rf.index)
+		fv := fieldByPath(dst, rf.path, true)
 		if rf.isPtr {
 			if !present[rf.def.Name] {
 				continue // leave nil
@@ -1007,7 +1076,7 @@ func assignValue(dst reflect.Value, v any, fd *FieldDef, goType reflect.Type) er
 		dst.SetFloat(f)
 		return nil
 	case reflect.Struct:
-		// time.Time / Decimal / DateTimeOffset carried as-is.
+		// time.Time / ScribeDecimal / ScribeDateTimeOffset carried as-is.
 		src := reflect.ValueOf(v)
 		if src.IsValid() && src.Type().ConvertibleTo(dst.Type()) {
 			dst.Set(src.Convert(dst.Type()))

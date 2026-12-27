@@ -6,6 +6,18 @@ frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `testdata/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.3.1
+
+- **Breaking (naming alignment, see `CONVENTIONS.md`):** public types renamed to the canonical cross-language names: `Converter` → `ScribeConverter`, `FrameInfo` → `ScribeFrameInfo`, `FramingOptions` → `ScribeFramingOptions`, `IdlDocument` → `ScribeIdlDocument`, `InspectEntry` → `ScribeInspectEntry`, `TaggedFieldInfo` → `ScribeTaggedFieldInfo`, `DateTimeOffset` → `ScribeDateTimeOffset`, `Decimal` → `ScribeDecimal`, `HandshakeError` → `ScribeHandshakeError`, `TruncatedError` → `ScribeTruncatedInputError`. The 3.3.0 names no longer exist; update references.
+- **Breaking (naming alignment):** also renamed the based-string types `LengthPrefix` → `ScribeLengthPrefix`, `TextEncoding` → `ScribeTextEncoding`, `FrameLengthPrefix` → `ScribeFrameLengthPrefix`, `FrameCompression` → `ScribeFrameCompression` (struct field names unchanged).
+
+- Reflection backend: `scribe:"flatten"` splices an embedded or named
+  struct field's members into the outer model (the Go composition idiom),
+  preserving inner tags/orders; nil pointer embeds read as zeroes and are
+  allocated on decode. The derived `ModelDef` is the merged schema —
+  bytes identical to spelling the fields out. Additive only; existing
+  tags and wire bytes unchanged.
+
 ## 3.3.0
 
 - Frame compression: `FramingOptions.Compression = FrameCompressionLZ4` wraps

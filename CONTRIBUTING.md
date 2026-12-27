@@ -28,7 +28,7 @@ make check   # fmt + vet + test
   doc comment starting with its name — the same rule the .NET repo applies
   to its XML docs. The godoc examples in `example_test.go` must keep passing.
 - Errors are returned, never swallowed; sentinel-style typed errors
-  (`*ScribeError`, `*TruncatedError`, …) carry .NET-matching messages.
+  (`*ScribeError`, `*ScribeTruncatedInputError`, …) carry .NET-matching messages.
 - New wire behavior needs golden-vector coverage: decode + byte-identical
   re-encode, cross-checked against the schema API or the .NET output.
 - Keep the exported surface documented in the README's API summary and

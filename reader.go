@@ -1,6 +1,6 @@
 // WireReader is a sequential reader over a byte slice with bounds tracking
 // and length caps (WIRE-SPEC sections 2-5, 12). Truncated input yields a
-// *TruncatedError; malformed framing yields a *ScribeError.
+// *ScribeTruncatedInputError; malformed framing yields a *ScribeError.
 package streamscribe
 
 import (
@@ -206,7 +206,7 @@ func (r *WireReader) ReadInto(dst []byte) int {
 	return count
 }
 
-// ReadExactly fills dst completely or returns a *TruncatedError (the
+// ReadExactly fills dst completely or returns a *ScribeTruncatedInputError (the
 // `ReadExactly` extension in .NET).
 func (r *WireReader) ReadExactly(dst []byte) error {
 	posBefore := r.pos
@@ -469,7 +469,7 @@ func (r *WireReader) ReadSevenBitEncodedInt() (int32, error) {
 
 // ReadLengthPrefix reads a length/count prefix and enforces the
 // MaxArrayLength cap.
-func (r *WireReader) ReadLengthPrefix(prefix LengthPrefix, endian ...Endian) (int, error) {
+func (r *WireReader) ReadLengthPrefix(prefix ScribeLengthPrefix, endian ...Endian) (int, error) {
 	var count uint64
 	var err error
 	switch prefix {
@@ -523,13 +523,13 @@ func (r *WireReader) ReadGuid() (Guid, error) {
 }
 
 // ReadDecimal reads a .NET decimal (four int32 words, member endianness).
-func (r *WireReader) ReadDecimal(endian ...Endian) (Decimal, error) {
+func (r *WireReader) ReadDecimal(endian ...Endian) (ScribeDecimal, error) {
 	e := pickEndian(endian)
 	var words [4]int32
 	for i := 0; i < 4; i++ {
 		v, err := r.readUint32(e)
 		if err != nil {
-			return Decimal{}, err
+			return ScribeDecimal{}, err
 		}
 		words[i] = int32(v)
 	}
@@ -559,16 +559,16 @@ func (r *WireReader) ReadTimeSpan(endian ...Endian) (TimeSpan, error) {
 }
 
 // ReadDateTimeOffset reads UTC ticks + offset minutes.
-func (r *WireReader) ReadDateTimeOffset(endian ...Endian) (DateTimeOffset, error) {
+func (r *WireReader) ReadDateTimeOffset(endian ...Endian) (ScribeDateTimeOffset, error) {
 	ticks, err := r.ReadInt64(endian...)
 	if err != nil {
-		return DateTimeOffset{}, err
+		return ScribeDateTimeOffset{}, err
 	}
 	off, err := r.ReadInt16(endian...)
 	if err != nil {
-		return DateTimeOffset{}, err
+		return ScribeDateTimeOffset{}, err
 	}
-	return DateTimeOffset{Ticks: ticks, OffsetMinutes: off}, nil
+	return ScribeDateTimeOffset{Ticks: ticks, OffsetMinutes: off}, nil
 }
 
 // ReadStringU8 reads a UTF-8 string with a 1-byte length prefix (pair of

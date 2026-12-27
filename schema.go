@@ -198,11 +198,11 @@ func appendTypeSchema(t *TypeOptions) string {
 }
 
 func appendMemberSchema(field *FieldDef) string {
-	// Converter members are Primitive-kind in .NET: schema follows the
+	// ScribeConverter members are Primitive-kind in .NET: schema follows the
 	// member type.
-	if (field.Converter != nil || field.ConverterName != "") && field.Type != TypeCustom {
+	if (field.ScribeConverter != nil || field.ConverterName != "") && field.Type != TypeCustom {
 		rest := field.TypeOptions
-		rest.Converter = nil
+		rest.ScribeConverter = nil
 		return appendTypeSchema(&rest)
 	}
 	return appendTypeSchema(&field.TypeOptions)

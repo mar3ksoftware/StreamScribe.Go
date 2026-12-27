@@ -130,7 +130,7 @@ func validateTypeReady(t *TypeOptions, label string, field *FieldDef) error {
 		return validateTypeReady(t.Element, label+"[]", nil)
 	case TypeCustom:
 		hasName := field != nil && field.ConverterName != ""
-		if t.Converter == nil && !hasName {
+		if t.ScribeConverter == nil && !hasName {
 			return formatErrorf("%s: type 'custom' needs a converter.", label)
 		}
 	}

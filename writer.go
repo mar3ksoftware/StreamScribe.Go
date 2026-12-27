@@ -259,7 +259,7 @@ func (w *WireWriter) WriteSevenBitEncodedInt(v int32) {
 }
 
 // WriteLengthPrefix writes a length/count prefix (WIRE-SPEC section 5).
-func (w *WireWriter) WriteLengthPrefix(count int, prefix LengthPrefix, endian ...Endian) error {
+func (w *WireWriter) WriteLengthPrefix(count int, prefix ScribeLengthPrefix, endian ...Endian) error {
 	e := pickEndian(endian)
 	switch prefix {
 	case PrefixNone, "":
@@ -298,7 +298,7 @@ func (w *WireWriter) WriteGuid(g Guid) { w.buf = append(w.buf, g[:]...) }
 
 // WriteDecimal writes a .NET decimal: four int32 words from GetBits, each in
 // the member endianness.
-func (w *WireWriter) WriteDecimal(d Decimal, endian ...Endian) {
+func (w *WireWriter) WriteDecimal(d ScribeDecimal, endian ...Endian) {
 	e := pickEndian(endian)
 	for _, word := range d.Words() {
 		w.putUint32(uint32(word), e)
@@ -322,7 +322,7 @@ func (w *WireWriter) WriteTimeSpan(ticks TimeSpan, endian ...Endian) {
 }
 
 // WriteDateTimeOffset writes UTC ticks (int64) + offset minutes (int16).
-func (w *WireWriter) WriteDateTimeOffset(v DateTimeOffset, endian ...Endian) {
+func (w *WireWriter) WriteDateTimeOffset(v ScribeDateTimeOffset, endian ...Endian) {
 	w.WriteInt64(v.Ticks, endian...)
 	w.WriteInt16(v.OffsetMinutes, endian...)
 }

@@ -6,12 +6,12 @@ package streamscribe
 // typedEnv carries the resolved endianness/prefix a value is coded under.
 type typedEnv struct {
 	endian Endian
-	prefix LengthPrefix
+	prefix ScribeLengthPrefix
 }
 
-func converterFor(t *TypeOptions, field *FieldDef) (Converter, error) {
-	if t.Converter != nil {
-		return t.Converter, nil
+func converterFor(t *TypeOptions, field *FieldDef) (ScribeConverter, error) {
+	if t.ScribeConverter != nil {
+		return t.ScribeConverter, nil
 	}
 	if field != nil && field.ConverterName != "" {
 		return ResolveNamedConverter(field.ConverterName, t.Type, field.Name)
@@ -110,7 +110,7 @@ func writeTyped(w *WireWriter, t *TypeOptions, value any, env typedEnv, ctx code
 	}
 }
 
-func textEncodingOf(t *TypeOptions) TextEncoding {
+func textEncodingOf(t *TypeOptions) ScribeTextEncoding {
 	if t.TextEncoding != "" {
 		return t.TextEncoding
 	}

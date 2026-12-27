@@ -1,5 +1,5 @@
 // Shared type definitions for the StreamScribe describe-once model schema.
-// Runtime values and defaults (Endian on members, LengthPrefix resolution)
+// Runtime values and defaults (Endian on members, ScribeLengthPrefix resolution)
 // follow the .NET attribute semantics (docs/WIRE-SPEC.md in the .NET repo).
 package streamscribe
 
@@ -17,30 +17,30 @@ const (
 // the unresolved-member default.
 func (e Endian) IsLittleEndian() bool { return e != EndianBig }
 
-// LengthPrefix is the length framing for strings, blobs and collections
+// ScribeLengthPrefix is the length framing for strings, blobs and collections
 // (WIRE-SPEC section 5). The empty string means "not set on the member"
 // (the model default, else VarUInt32, applies).
-type LengthPrefix string
+type ScribeLengthPrefix string
 
 // Length prefix constants.
 const (
-	PrefixVarUInt32 LengthPrefix = "varUInt32"
-	PrefixU8        LengthPrefix = "u8"
-	PrefixU16       LengthPrefix = "u16"
-	PrefixU32       LengthPrefix = "u32"
-	PrefixNone      LengthPrefix = "none"
+	PrefixVarUInt32 ScribeLengthPrefix = "varUInt32"
+	PrefixU8        ScribeLengthPrefix = "u8"
+	PrefixU16       ScribeLengthPrefix = "u16"
+	PrefixU32       ScribeLengthPrefix = "u32"
+	PrefixNone      ScribeLengthPrefix = "none"
 )
 
-// TextEncoding is a text encoding for string members (WIRE-SPEC section 4).
+// ScribeTextEncoding is a text encoding for string members (WIRE-SPEC section 4).
 // The empty string means UTF-8.
-type TextEncoding string
+type ScribeTextEncoding string
 
 // Text encoding constants.
 const (
-	EncUTF8   TextEncoding = "utf8"
-	EncASCII  TextEncoding = "ascii"
-	EncLatin1 TextEncoding = "latin1"
-	EncUTF16  TextEncoding = "utf16"
+	EncUTF8   ScribeTextEncoding = "utf8"
+	EncASCII  ScribeTextEncoding = "ascii"
+	EncLatin1 ScribeTextEncoding = "latin1"
+	EncUTF16  ScribeTextEncoding = "utf16"
 )
 
 // IntFormat is an integer encoding selectable per member (ScribeFormat).
@@ -163,9 +163,9 @@ type ConverterContext struct {
 	Options ScribeOptions
 }
 
-// Converter is a member-level converter: it owns the member's bytes
+// ScribeConverter is a member-level converter: it owns the member's bytes
 // completely (WIRE-SPEC section 11).
-type Converter interface {
+type ScribeConverter interface {
 	// Name is the stable converter name used by layout hashing. Built-in
 	// converters carry their .NET type names; return "" for anonymous ones.
 	Name() string
@@ -185,9 +185,9 @@ type TypeOptions struct {
 	// Format is an integer format for integral types; "" is the natural width.
 	Format IntFormat
 	// LengthPrefix is the framing for string/bytes/array; "" inherits.
-	LengthPrefix LengthPrefix
+	LengthPrefix ScribeLengthPrefix
 	// TextEncoding is the encoding for string members; "" is UTF-8.
-	TextEncoding TextEncoding
+	TextEncoding ScribeTextEncoding
 	// FixedLength is an exact byte/element count with no prefix
 	// (string/bytes/arrays at field level). 0 means length-prefixed mode.
 	FixedLength int
@@ -199,9 +199,9 @@ type TypeOptions struct {
 	Enum *EnumDef
 	// Element is the element type (for Type "array").
 	Element *TypeOptions
-	// Converter is a custom converter (for Type "custom"; also usable on
+	// ScribeConverter is a custom converter (for Type "custom"; also usable on
 	// scalar/string/bytes fields).
-	Converter Converter
+	ScribeConverter ScribeConverter
 	// Collection is the layout-hash flavor: "array" (default) or "list".
 	Collection string
 }
@@ -252,7 +252,7 @@ type ModelDef struct {
 	// DefaultEndian applies to members without an explicit Endian.
 	DefaultEndian Endian
 	// DefaultLengthPrefix applies to members without an explicit prefix.
-	DefaultLengthPrefix LengthPrefix
+	DefaultLengthPrefix ScribeLengthPrefix
 }
 
 // UnionDef is a polymorphic union root: VarUInt32 tag + case payload
@@ -288,7 +288,7 @@ func ResolveEndian(t *TypeOptions, model *ModelDef) Endian {
 
 // ResolvePrefix resolves a member's effective length prefix (member, else
 // model default, else VarUInt32).
-func ResolvePrefix(t *TypeOptions, model *ModelDef) LengthPrefix {
+func ResolvePrefix(t *TypeOptions, model *ModelDef) ScribeLengthPrefix {
 	if t.LengthPrefix != "" {
 		return t.LengthPrefix
 	}

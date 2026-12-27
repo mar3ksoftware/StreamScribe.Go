@@ -11,7 +11,7 @@ import (
 // CRC32Converter is the built-in converter: IEEE CRC32 of all preceding
 // bytes, stored as uint32. Attach it to a uint32 member placed after the
 // data it protects; the member value is ignored on write.
-var CRC32Converter Converter = crc32ConverterImpl{}
+var CRC32Converter ScribeConverter = crc32ConverterImpl{}
 
 type crc32ConverterImpl struct{}
 
@@ -45,7 +45,7 @@ func (crc32ConverterImpl) Read(r *WireReader, ctx ConverterContext) (any, error)
 // must happen before the field is first used.
 
 type namedConverterEntry struct {
-	converter Converter
+	converter ScribeConverter
 	// valueType optionally pins the schema type name the converter handles
 	// (checked at resolve time, like the .NET generic Register). "" = any.
 	valueType string
@@ -59,7 +59,7 @@ var namedConverters = struct {
 // RegisterConverter registers a converter under a process-wide name for use
 // via ConverterName on fields. valueType may be "" (any type) or a schema
 // type name ("datetime", "int32", ...) the converter handles.
-func RegisterConverter(name string, converter Converter, valueType string) error {
+func RegisterConverter(name string, converter ScribeConverter, valueType string) error {
 	if strings.TrimSpace(name) == "" {
 		return formatErrorf("Inline converter name must not be null, empty or whitespace.")
 	}
@@ -69,7 +69,7 @@ func RegisterConverter(name string, converter Converter, valueType string) error
 	namedConverters.Lock()
 	defer namedConverters.Unlock()
 	if _, exists := namedConverters.m[name]; exists {
-		return formatErrorf("Inline converter '%s' is already registered. Converter names are process-wide; use a unique name (e.g. with a type prefix).", name)
+		return formatErrorf("Inline converter '%s' is already registered. ScribeConverter names are process-wide; use a unique name (e.g. with a type prefix).", name)
 	}
 	namedConverters.m[name] = namedConverterEntry{converter: converter, valueType: valueType}
 	return nil
@@ -77,7 +77,7 @@ func RegisterConverter(name string, converter Converter, valueType string) error
 
 // ResolveNamedConverter resolves a registered named converter (used by the
 // typed codec and inspect).
-func ResolveNamedConverter(name, fieldType, label string) (Converter, error) {
+func ResolveNamedConverter(name, fieldType, label string) (ScribeConverter, error) {
 	namedConverters.RLock()
 	entry, ok := namedConverters.m[name]
 	namedConverters.RUnlock()
@@ -92,7 +92,7 @@ func ResolveNamedConverter(name, fieldType, label string) (Converter, error) {
 
 // LookupNamedConverter reports whether a converter is registered under name
 // and returns it (no type check).
-func LookupNamedConverter(name string) (Converter, bool) {
+func LookupNamedConverter(name string) (ScribeConverter, bool) {
 	namedConverters.RLock()
 	defer namedConverters.RUnlock()
 	entry, ok := namedConverters.m[name]

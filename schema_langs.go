@@ -694,7 +694,7 @@ func csharpFormatName(f IntFormat) string {
 	return ""
 }
 
-func csharpPrefixName(p LengthPrefix) string {
+func csharpPrefixName(p ScribeLengthPrefix) string {
 	switch p {
 	case PrefixNone:
 		return "None"
@@ -710,7 +710,7 @@ func csharpPrefixName(p LengthPrefix) string {
 	return ""
 }
 
-func csharpTextEncodingName(e TextEncoding) string {
+func csharpTextEncodingName(e ScribeTextEncoding) string {
 	switch e {
 	case EncASCII:
 		return "Ascii"
@@ -750,7 +750,7 @@ func csharpFieldAttr(f *FieldDef) string {
 	if f.FixedLength > 0 {
 		parts = append(parts, fmt.Sprintf("FixedLength = %d", f.FixedLength))
 	}
-	// Format/LengthPrefix/TextEncoding: only when explicitly set on the field
+	// Format/ScribeLengthPrefix/TextEncoding: only when explicitly set on the field
 	// (the resolved framing default is never stamped).
 	if name := csharpFormatName(f.Format); name != "" {
 		parts = append(parts, "Format = ScribeFormat."+name)

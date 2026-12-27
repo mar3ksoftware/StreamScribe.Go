@@ -4,7 +4,7 @@
 //
 // Schema-API values are Go-native: sized integers for integral kinds, rune
 // for char, float32/float64/Float16 for floats, Guid, time.Time (datetime),
-// TimeSpan, DateTimeOffset, Decimal, string, []byte. The write side accepts
+// TimeSpan, ScribeDateTimeOffset, ScribeDecimal, string, []byte. The write side accepts
 // any Go numeric type and range-checks it (the typed equivalents of the
 // TypeScript port's number checks, with the same messages).
 package streamscribe
@@ -482,27 +482,27 @@ func toTimeSpanValue(value any, label string) (TimeSpan, error) {
 	}
 }
 
-func toDateTimeOffsetValue(value any, label string) (DateTimeOffset, error) {
+func toDateTimeOffsetValue(value any, label string) (ScribeDateTimeOffset, error) {
 	switch n := value.(type) {
-	case DateTimeOffset:
+	case ScribeDateTimeOffset:
 		return n, nil
 	case time.Time:
 		return DateTimeOffsetFromTime(n), nil
 	default:
-		return DateTimeOffset{}, formatErrorf("datetimeoffset expects a DateTimeOffset value, got %s.", valueTypeName(value))
+		return ScribeDateTimeOffset{}, formatErrorf("datetimeoffset expects a ScribeDateTimeOffset value, got %s.", valueTypeName(value))
 	}
 }
 
-func toDecimalValue(value any, label string) (Decimal, error) {
+func toDecimalValue(value any, label string) (ScribeDecimal, error) {
 	switch n := value.(type) {
-	case Decimal:
+	case ScribeDecimal:
 		return n, nil
 	case string:
 		return ParseDecimal(n)
 	default:
 		i, err := toInt64Value(value, label)
 		if err != nil {
-			return Decimal{}, err
+			return ScribeDecimal{}, err
 		}
 		return DecimalFromInt64(i), nil
 	}
@@ -511,7 +511,7 @@ func toDecimalValue(value any, label string) (Decimal, error) {
 // ReadPrimitive decodes one scalar (or enum) value. The returned Go value is
 // the canonical type for the kind: uint8/int8/int16/uint16/rune/int32/uint32/
 // int64/uint64/float32/float64/Float16/Guid/time.Time/TimeSpan/
-// DateTimeOffset/Decimal (enums return their underlying sized type).
+// ScribeDateTimeOffset/ScribeDecimal (enums return their underlying sized type).
 func ReadPrimitive(r *WireReader, t *TypeOptions, endian Endian) (any, error) {
 	scalar := UnderlyingOf(t)
 	format := t.Format
@@ -739,7 +739,7 @@ func DefaultValueFor(t *TypeOptions) any {
 	case TypeDateTime:
 		return time.UnixMilli(0).UTC()
 	case TypeDateTimeOffset:
-		return DateTimeOffset{}
+		return ScribeDateTimeOffset{}
 	case TypeDecimal:
 		return ZeroDecimal
 	case TypeString:

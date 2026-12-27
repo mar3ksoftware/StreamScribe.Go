@@ -1,6 +1,6 @@
 // Message framing and tagged envelopes (WIRE-SPEC section 14): by default
 // 4-byte little-endian length-prefixed frames (configurable to 1- or 2-byte
-// prefixes via FramingOptions) over io.Writer/io.Reader, and
+// prefixes via ScribeFramingOptions) over io.Writer/io.Reader, and
 // strictly-increasing tag + length + payload envelopes for independently
 // versioned fields.
 package streamscribe
@@ -11,60 +11,60 @@ import (
 	"sort"
 )
 
-// FrameLengthPrefix is the width of a frame's payload-length prefix.
-type FrameLengthPrefix string
+// ScribeFrameLengthPrefix is the width of a frame's payload-length prefix.
+type ScribeFrameLengthPrefix string
 
 // Frame length prefix widths.
 const (
-	FrameU8  FrameLengthPrefix = "u8"
-	FrameU16 FrameLengthPrefix = "u16"
-	FrameU32 FrameLengthPrefix = "u32"
+	FrameU8  ScribeFrameLengthPrefix = "u8"
+	FrameU16 ScribeFrameLengthPrefix = "u16"
+	FrameU32 ScribeFrameLengthPrefix = "u32"
 )
 
-// FrameCompression is the per-frame payload compression mode.
-type FrameCompression string
+// ScribeFrameCompression is the per-frame payload compression mode.
+type ScribeFrameCompression string
 
 // Frame compression modes.
 const (
 	// FrameCompressionNone writes payloads verbatim (the default).
-	FrameCompressionNone FrameCompression = "none"
+	FrameCompressionNone ScribeFrameCompression = "none"
 	// FrameCompressionLZ4 wraps each payload as VarUInt32 original length +
 	// VarUInt32 compressed length + LZ4 block (the .NET Compression = Lz4
 	// shape; the length prefix then covers the compressed bytes).
-	FrameCompressionLZ4 FrameCompression = "lz4"
+	FrameCompressionLZ4 ScribeFrameCompression = "lz4"
 )
 
-// FramingOptions selects the width and byte order of the payload-length
+// ScribeFramingOptions selects the width and byte order of the payload-length
 // prefix preceding each frame. The defaults (U32, little-endian) produce
 // frames byte-identical to earlier releases; narrower widths embed frames
 // in byte-oriented transports whose length fields are 1 or 2 bytes. Writers
-// fail when a payload exceeds the prefix maximum. A nil *FramingOptions is
+// fail when a payload exceeds the prefix maximum. A nil *ScribeFramingOptions is
 // the default.
-type FramingOptions struct {
+type ScribeFramingOptions struct {
 	// LengthPrefix is the prefix width: FrameU8 (max 255 bytes), FrameU16
 	// (max 65,535) or FrameU32 (default).
-	LengthPrefix FrameLengthPrefix
+	LengthPrefix ScribeFrameLengthPrefix
 	// Endian is the byte order for U16/U32 prefixes (U8 has none).
 	// "" means little-endian.
 	Endian Endian
 	// Compression is the per-frame payload compression: ""/FrameCompressionNone
 	// (default) writes payloads verbatim; FrameCompressionLZ4 LZ4-wraps each
 	// payload. Unknown values fail on write/read size paths that validate.
-	Compression FrameCompression
+	Compression ScribeFrameCompression
 }
 
 // DefaultFramingOptions is the U32 little-endian default.
-var DefaultFramingOptions = FramingOptions{LengthPrefix: FrameU32, Endian: EndianLittle}
+var DefaultFramingOptions = ScribeFramingOptions{LengthPrefix: FrameU32, Endian: EndianLittle}
 
 type resolvedFraming struct {
-	prefix      FrameLengthPrefix
+	prefix      ScribeFrameLengthPrefix
 	endian      Endian
 	headerSize  int
 	maxPayload  uint64
-	compression FrameCompression
+	compression ScribeFrameCompression
 }
 
-func resolveFraming(options *FramingOptions) resolvedFraming {
+func resolveFraming(options *ScribeFramingOptions) resolvedFraming {
 	prefix := FrameU32
 	endian := EndianLittle
 	compression := FrameCompressionNone
@@ -166,7 +166,7 @@ func DecompressFramePayload(payload []byte, maxLength int) ([]byte, error) {
 
 func checkFramePayloadLength(length int, framing resolvedFraming) error {
 	if uint64(length) > framing.maxPayload {
-		return formatErrorf("Frame payload is %d bytes, which exceeds the maximum of %d bytes for a %s length prefix. Use a wider lengthPrefix (FramingOptions).", length, framing.maxPayload, framing.prefix)
+		return formatErrorf("Frame payload is %d bytes, which exceeds the maximum of %d bytes for a %s length prefix. Use a wider lengthPrefix (ScribeFramingOptions).", length, framing.maxPayload, framing.prefix)
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func writeFrameLengthTo(w *WireWriter, length int, framing resolvedFraming) {
 
 // WriteMessageFrame writes one frame (payload-length prefix + payload) to a
 // WireWriter. With FrameCompressionLZ4 the payload is LZ4-wrapped first.
-func WriteMessageFrame(w *WireWriter, payload []byte, framing *FramingOptions) error {
+func WriteMessageFrame(w *WireWriter, payload []byte, framing *ScribeFramingOptions) error {
 	resolved := resolveFraming(framing)
 	if err := resolved.framingCompressionError(); err != nil {
 		return err
@@ -208,7 +208,7 @@ func WriteMessageFrame(w *WireWriter, payload []byte, framing *FramingOptions) e
 // ReadMessageFrames reads all frames from a byte slice until a clean end of
 // input. Frame lengths are capped at MaxArrayLength (default 1,000,000);
 // truncated headers/payloads fail.
-func ReadMessageFrames(data []byte, options *ScribeOptions, framing *FramingOptions) ([][]byte, error) {
+func ReadMessageFrames(data []byte, options *ScribeOptions, framing *ScribeFramingOptions) ([][]byte, error) {
 	resolved := resolveFraming(framing)
 	if err := resolved.framingCompressionError(); err != nil {
 		return nil, err
@@ -276,13 +276,13 @@ func decodeFrameLength(header []byte, framing resolvedFraming) uint64 {
 	}
 }
 
-// FrameInfo is one frame found by ScanFrames: where a length-prefixed frame
+// ScribeFrameInfo is one frame found by ScanFrames: where a length-prefixed frame
 // starts in the scanned buffer, what its header declares, and whether the
 // buffer actually contains the whole frame. Diagnostic counterpart of
 // ReadAllFrames: scanning never fails on malformed input, applies no length
 // cap, and stops after the first truncated frame (always the last entry).
 // An empty buffer yields an empty result.
-type FrameInfo struct {
+type ScribeFrameInfo struct {
 	// Index is the zero-based position of this frame in the scan.
 	Index int
 	// Offset is the byte offset where this frame's length prefix starts.
@@ -301,38 +301,37 @@ type FrameInfo struct {
 }
 
 // PayloadOffset returns the byte offset where this frame's payload starts.
-func (f FrameInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
+func (f ScribeFrameInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
 
 // TotalLength returns the total frame length in bytes (header plus declared
 // payload). For truncated frames this is what the header promised, not what
 // the buffer contains.
-func (f FrameInfo) TotalLength() int64 { return int64(f.HeaderLength) + int64(f.DeclaredLength) }
+func (f ScribeFrameInfo) TotalLength() int64 { return int64(f.HeaderLength) + int64(f.DeclaredLength) }
 
 // ScanFrames scans concatenated length-prefixed frames without decoding
-// payloads (see FrameInfo). A nil framing is the U32 little-endian default.
+// payloads (see ScribeFrameInfo). A nil framing is the U32 little-endian default.
 // With FrameCompressionLZ4 the declared lengths and payload slices are the
 // compressed on-wire bytes.
-func ScanFrames(data []byte, framing *FramingOptions) []FrameInfo {
+func ScanFrames(data []byte, framing *ScribeFramingOptions) []ScribeFrameInfo {
 	resolved := resolveFraming(framing)
-	out := []FrameInfo{}
+	out := []ScribeFrameInfo{}
 	offset := 0
 	for offset < len(data) {
 		remaining := len(data) - offset
 		if remaining < resolved.headerSize {
-			out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true})
+			out = append(out, ScribeFrameInfo{Index: len(out), Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true})
 			break
 		}
 		declared := decodeFrameLength(data[offset:offset+resolved.headerSize], resolved)
 		if declared > uint64(remaining-resolved.headerSize) {
-			out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: true})
+			out = append(out, ScribeFrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: true})
 			break
 		}
-		out = append(out, FrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: false})
+		out = append(out, ScribeFrameInfo{Index: len(out), Offset: offset, HeaderLength: resolved.headerSize, DeclaredLength: uint32(declared), IsTruncated: false})
 		offset += resolved.headerSize + int(declared)
 	}
 	return out
 }
-
 // frameReader pulls frames from an io.Reader with clean-EOF detection at
 // frame boundaries.
 type frameReader struct {
@@ -347,7 +346,7 @@ func newFrameReader(r io.Reader) *frameReader {
 }
 
 // readFrame reads one frame, or returns io.EOF on a clean end of input at a
-// frame boundary. Truncated headers/payloads yield *TruncatedError.
+// frame boundary. Truncated headers/payloads yield *ScribeTruncatedInputError.
 func (fr *frameReader) readFrame(maxLength int, framing resolvedFraming) ([]byte, error) {
 	header := make([]byte, framing.headerSize)
 	n, err := io.ReadFull(fr.r, header)
@@ -379,7 +378,7 @@ func (fr *frameReader) readFrame(maxLength int, framing resolvedFraming) ([]byte
 
 // WriteFrame writes one length-prefixed frame (payload bytes) to w
 // (ScribeFraming.WriteMessageAsync's Go form).
-func WriteFrame(w io.Writer, payload []byte, framing *FramingOptions) error {
+func WriteFrame(w io.Writer, payload []byte, framing *ScribeFramingOptions) error {
 	resolved := resolveFraming(framing)
 	if err := resolved.framingCompressionError(); err != nil {
 		return err
@@ -404,7 +403,7 @@ func WriteFrame(w io.Writer, payload []byte, framing *FramingOptions) error {
 
 // WriteModelFrame serializes a row and writes it as one length-prefixed
 // frame (ScribeFraming.WriteMessageAsync).
-func WriteModelFrame(w io.Writer, model *ModelDef, row map[string]any, options *ScribeOptions, framing *FramingOptions) error {
+func WriteModelFrame(w io.Writer, model *ModelDef, row map[string]any, options *ScribeOptions, framing *ScribeFramingOptions) error {
 	payload, err := SerializeModel(model, row, options)
 	if err != nil {
 		return err
@@ -414,7 +413,7 @@ func WriteModelFrame(w io.Writer, model *ModelDef, row map[string]any, options *
 
 // ReadFrame reads exactly one frame from r. A clean end of input before any
 // header byte yields io.EOF.
-func ReadFrame(r io.Reader, options *ScribeOptions, framing *FramingOptions) ([]byte, error) {
+func ReadFrame(r io.Reader, options *ScribeOptions, framing *ScribeFramingOptions) ([]byte, error) {
 	resolved := resolveFraming(framing)
 	if err := resolved.framingCompressionError(); err != nil {
 		return nil, err
@@ -425,7 +424,7 @@ func ReadFrame(r io.Reader, options *ScribeOptions, framing *FramingOptions) ([]
 
 // ReadModelFrame reads one frame and deserializes it as a model
 // (ScribeFraming.ReadMessageAsync). A clean EOF before a frame yields io.EOF.
-func ReadModelFrame(r io.Reader, model *ModelDef, options *ScribeOptions, framing *FramingOptions) (map[string]any, error) {
+func ReadModelFrame(r io.Reader, model *ModelDef, options *ScribeOptions, framing *ScribeFramingOptions) (map[string]any, error) {
 	payload, err := ReadFrame(r, options, framing)
 	if err != nil {
 		return nil, err
@@ -435,7 +434,7 @@ func ReadModelFrame(r io.Reader, model *ModelDef, options *ScribeOptions, framin
 
 // ReadFrames invokes fn for each frame from r until a clean end of input
 // (ScribeFraming.ReadMessagesAsync over payloads).
-func ReadFrames(r io.Reader, options *ScribeOptions, framing *FramingOptions, fn func([]byte) error) error {
+func ReadFrames(r io.Reader, options *ScribeOptions, framing *ScribeFramingOptions, fn func([]byte) error) error {
 	fr := newFrameReader(r)
 	maxLength := ResolveOptions(options).MaxArrayLength
 	resolved := resolveFraming(framing)
@@ -457,7 +456,7 @@ func ReadFrames(r io.Reader, options *ScribeOptions, framing *FramingOptions, fn
 }
 
 // ReadAllFrames reads all frames from r until a clean end of input.
-func ReadAllFrames(r io.Reader, options *ScribeOptions, framing *FramingOptions) ([][]byte, error) {
+func ReadAllFrames(r io.Reader, options *ScribeOptions, framing *ScribeFramingOptions) ([][]byte, error) {
 	var frames [][]byte
 	err := ReadFrames(r, options, framing, func(payload []byte) error {
 		frames = append(frames, payload)
@@ -471,7 +470,7 @@ func ReadAllFrames(r io.Reader, options *ScribeOptions, framing *FramingOptions)
 
 // ReadModels invokes fn for each deserialized model frame from r until a
 // clean end of input (ScribeFraming.ReadMessagesAsync).
-func ReadModels(r io.Reader, model *ModelDef, options *ScribeOptions, framing *FramingOptions, fn func(map[string]any) error) error {
+func ReadModels(r io.Reader, model *ModelDef, options *ScribeOptions, framing *ScribeFramingOptions, fn func(map[string]any) error) error {
 	return ReadFrames(r, options, framing, func(payload []byte) error {
 		row, err := DeserializeModel(model, payload, options)
 		if err != nil {
@@ -693,13 +692,13 @@ func WriteAllFields(entries []TaggedEntry, reservedTags []uint32) ([]byte, error
 	return w.ToBytes(), nil
 }
 
-// TaggedFieldInfo is one field found by ScanTaggedFields: where a tagged
+// ScribeTaggedFieldInfo is one field found by ScanTaggedFields: where a tagged
 // field starts in the message, its tag, what its header declares, and
 // whether the message actually contains the whole field. Diagnostic
 // counterpart of ReadTagged: scanning never fails on malformed input and
 // stops after the first truncated or out-of-order field (always the last
 // entry). An empty message yields an empty result.
-type TaggedFieldInfo struct {
+type ScribeTaggedFieldInfo struct {
 	// Index is the zero-based position of this field in the scan.
 	Index int
 	// Tag is the field tag read from the header, or 0 when the header is
@@ -725,31 +724,31 @@ type TaggedFieldInfo struct {
 }
 
 // PayloadOffset returns the byte offset where this field's payload starts.
-func (f TaggedFieldInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
+func (f ScribeTaggedFieldInfo) PayloadOffset() int { return f.Offset + f.HeaderLength }
 
 // ScanTaggedFields scans one tagged message and reports where each field
-// starts, without decoding payloads (see TaggedFieldInfo).
-func ScanTaggedFields(data []byte) []TaggedFieldInfo {
-	out := []TaggedFieldInfo{}
+// starts, without decoding payloads (see ScribeTaggedFieldInfo).
+func ScanTaggedFields(data []byte) []ScribeTaggedFieldInfo {
+	out := []ScribeTaggedFieldInfo{}
 	offset := 0
 	var prev uint32
 	for offset < len(data) {
 		remaining := len(data) - offset
 		if remaining < 8 {
-			out = append(out, TaggedFieldInfo{Index: len(out), Tag: 0, Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true, IsOutOfOrder: false})
+			out = append(out, ScribeTaggedFieldInfo{Index: len(out), Tag: 0, Offset: offset, HeaderLength: remaining, DeclaredLength: 0, IsTruncated: true, IsOutOfOrder: false})
 			break
 		}
 		tag := uint32(data[offset]) | uint32(data[offset+1])<<8 | uint32(data[offset+2])<<16 | uint32(data[offset+3])<<24
 		length := uint32(data[offset+4]) | uint32(data[offset+5])<<8 | uint32(data[offset+6])<<16 | uint32(data[offset+7])<<24
 		if tag <= prev {
-			out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: true})
+			out = append(out, ScribeTaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: true})
 			break
 		}
 		if uint64(length) > uint64(remaining-8) {
-			out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: true, IsOutOfOrder: false})
+			out = append(out, ScribeTaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: true, IsOutOfOrder: false})
 			break
 		}
-		out = append(out, TaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: false})
+		out = append(out, ScribeTaggedFieldInfo{Index: len(out), Tag: tag, Offset: offset, HeaderLength: 8, DeclaredLength: length, IsTruncated: false, IsOutOfOrder: false})
 		offset += 8 + int(length)
 		prev = tag
 	}

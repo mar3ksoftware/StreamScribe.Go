@@ -1,4 +1,4 @@
-// Time values: .NET TimeSpan ticks and DateTimeOffset (UTC ticks + offset
+// Time values: .NET TimeSpan ticks and ScribeDateTimeOffset (UTC ticks + offset
 // minutes) — WIRE-SPEC section 2. DateTime members use Go's time.Time with
 // Unix-millisecond wire encoding (see writer.go); no separate type is needed.
 package streamscribe
@@ -76,25 +76,25 @@ func formatFractionTicks(remainder int64) string {
 	return strings.TrimRight(s, "0")
 }
 
-// DateTimeOffset is a wall-clock time with its UTC offset, in .NET form:
+// ScribeDateTimeOffset is a wall-clock time with its UTC offset, in .NET form:
 // Ticks are UTC ticks (100ns since 0001-01-01) and OffsetMinutes is the
 // offset from UTC in minutes (the wire form, WIRE-SPEC section 2).
-type DateTimeOffset struct {
+type ScribeDateTimeOffset struct {
 	Ticks         int64
 	OffsetMinutes int16
 }
 
 // DateTimeOffsetFromTime converts a time.Time to wire form: UTC ticks plus
 // the zone offset in minutes.
-func DateTimeOffsetFromTime(t time.Time) DateTimeOffset {
+func DateTimeOffsetFromTime(t time.Time) ScribeDateTimeOffset {
 	_, offsetSec := t.Zone()
 	utcTicks := t.Unix()*TicksPerSecond + int64(t.Nanosecond())/100 + Epoch1970Ticks
-	return DateTimeOffset{Ticks: utcTicks, OffsetMinutes: int16(offsetSec / 60)}
+	return ScribeDateTimeOffset{Ticks: utcTicks, OffsetMinutes: int16(offsetSec / 60)}
 }
 
 // Time returns the instant as a time.Time in its fixed offset zone (so the
 // wall clock matches the offset).
-func (d DateTimeOffset) Time() time.Time {
+func (d ScribeDateTimeOffset) Time() time.Time {
 	unixTicks := d.Ticks - Epoch1970Ticks
 	sec := unixTicks / TicksPerSecond
 	ns := (unixTicks % TicksPerSecond) * 100
@@ -103,7 +103,7 @@ func (d DateTimeOffset) Time() time.Time {
 }
 
 // String formats like the Inspect preview: local wall time plus ±hh:mm.
-func (d DateTimeOffset) String() string {
+func (d ScribeDateTimeOffset) String() string {
 	local := d.Ticks + int64(d.OffsetMinutes)*60*TicksPerSecond
 	sign := "+"
 	abs := int(d.OffsetMinutes)

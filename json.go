@@ -267,7 +267,7 @@ func UnmarshalJSONInto(data []byte, out any) error {
 // ---------------------------------------------------------------------------
 
 func jsonThrowIfConverter(field *FieldDef, t *TypeOptions, label string) error {
-	if t.Converter != nil || (field != nil && field.ConverterName != "") || t.Type == TypeCustom {
+	if t.ScribeConverter != nil || (field != nil && field.ConverterName != "") || t.Type == TypeCustom {
 		return formatErrorf("Member '%s' uses a converter, which JSON serialization does not support.", label)
 	}
 	return nil
@@ -603,7 +603,7 @@ func formatJSONDateTime(tm time.Time) string {
 	return tm.UTC().Format("2006-01-02T15:04:05.0000000Z")
 }
 
-func formatJSONDateTimeOffset(dto DateTimeOffset) string {
+func formatJSONDateTimeOffset(dto ScribeDateTimeOffset) string {
 	return dto.Time().Format("2006-01-02T15:04:05.0000000-07:00")
 }
 

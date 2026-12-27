@@ -371,7 +371,7 @@ func (s *MutableStream) WriteSevenBitEncodedInt(v int32) error {
 }
 
 // WriteLengthPrefix writes a length prefix at the cursor.
-func (s *MutableStream) WriteLengthPrefix(count int, prefix LengthPrefix, endian ...Endian) error {
+func (s *MutableStream) WriteLengthPrefix(count int, prefix ScribeLengthPrefix, endian ...Endian) error {
 	return s.writeWith(func(w *WireWriter) error { return w.WriteLengthPrefix(count, prefix, endian...) })
 }
 
@@ -380,8 +380,8 @@ func (s *MutableStream) WriteGuid(g Guid) error {
 	return s.writeWith(func(w *WireWriter) error { w.WriteGuid(g); return nil })
 }
 
-// WriteDecimal writes a Decimal at the cursor.
-func (s *MutableStream) WriteDecimal(d Decimal, endian ...Endian) error {
+// WriteDecimal writes a ScribeDecimal at the cursor.
+func (s *MutableStream) WriteDecimal(d ScribeDecimal, endian ...Endian) error {
 	return s.writeWith(func(w *WireWriter) error { w.WriteDecimal(d, endian...); return nil })
 }
 
@@ -400,8 +400,8 @@ func (s *MutableStream) WriteTimeSpan(ticks TimeSpan, endian ...Endian) error {
 	return s.writeWith(func(w *WireWriter) error { w.WriteTimeSpan(ticks, endian...); return nil })
 }
 
-// WriteDateTimeOffset writes a DateTimeOffset at the cursor.
-func (s *MutableStream) WriteDateTimeOffset(v DateTimeOffset, endian ...Endian) error {
+// WriteDateTimeOffset writes a ScribeDateTimeOffset at the cursor.
+func (s *MutableStream) WriteDateTimeOffset(v ScribeDateTimeOffset, endian ...Endian) error {
 	return s.writeWith(func(w *WireWriter) error { w.WriteDateTimeOffset(v, endian...); return nil })
 }
 
@@ -843,7 +843,7 @@ func (s *MutableStream) ReadSevenBitEncodedInt() (int32, error) {
 }
 
 // ReadLengthPrefix reads a length prefix at the cursor.
-func (s *MutableStream) ReadLengthPrefix(prefix LengthPrefix, endian ...Endian) (int, error) {
+func (s *MutableStream) ReadLengthPrefix(prefix ScribeLengthPrefix, endian ...Endian) (int, error) {
 	r := s.newViewReader()
 	v, err := r.ReadLengthPrefix(prefix, endian...)
 	if err == nil {
@@ -867,8 +867,8 @@ func (s *MutableStream) ReadGuid() (Guid, error) {
 	return v, err
 }
 
-// ReadDecimal reads a Decimal at the cursor.
-func (s *MutableStream) ReadDecimal(endian ...Endian) (Decimal, error) {
+// ReadDecimal reads a ScribeDecimal at the cursor.
+func (s *MutableStream) ReadDecimal(endian ...Endian) (ScribeDecimal, error) {
 	r := s.newViewReader()
 	v, err := r.ReadDecimal(endian...)
 	if err == nil {
@@ -902,8 +902,8 @@ func (s *MutableStream) ReadTimeSpan(endian ...Endian) (TimeSpan, error) {
 	return v, err
 }
 
-// ReadDateTimeOffset reads a DateTimeOffset at the cursor.
-func (s *MutableStream) ReadDateTimeOffset(endian ...Endian) (DateTimeOffset, error) {
+// ReadDateTimeOffset reads a ScribeDateTimeOffset at the cursor.
+func (s *MutableStream) ReadDateTimeOffset(endian ...Endian) (ScribeDateTimeOffset, error) {
 	r := s.newViewReader()
 	v, err := r.ReadDateTimeOffset(endian...)
 	if err == nil {

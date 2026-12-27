@@ -218,13 +218,13 @@ func (c lz4ConverterImpl) maxLen() int {
 // members: VarUInt32 original length, VarUInt32 compressed length, then the
 // raw block. Lengths are capped at maxArrayLength (<= 0 means the default
 // 1,000,000).
-func MakeLZ4Converter(maxArrayLength int) Converter {
+func MakeLZ4Converter(maxArrayLength int) ScribeConverter {
 	return lz4ConverterImpl{maxArrayLength: maxArrayLength}
 }
 
 // LZ4Converter is the default LZ4 converter instance (1,000,000-length caps,
 // like the .NET default).
-var LZ4Converter Converter = lz4ConverterImpl{maxArrayLength: DefaultMaxArrayLength}
+var LZ4Converter ScribeConverter = lz4ConverterImpl{maxArrayLength: DefaultMaxArrayLength}
 
 // Write encodes the payload as original length + compressed length + LZ4 block.
 func (c lz4ConverterImpl) Write(w *WireWriter, value any, _ ConverterContext) error {

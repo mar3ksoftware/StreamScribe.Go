@@ -12,16 +12,16 @@ import (
 	"strings"
 )
 
-// HandshakeError is returned by EnsureCompatible when a remote fingerprint
+// ScribeHandshakeError is returned by EnsureCompatible when a remote fingerprint
 // differs (ScribeHandshakeException analogue).
-type HandshakeError struct {
+type ScribeHandshakeError struct {
 	Msg               string
 	LocalFingerprint  string
 	RemoteFingerprint string
 }
 
 // Error returns the error message.
-func (e *HandshakeError) Error() string { return e.Msg }
+func (e *ScribeHandshakeError) Error() string { return e.Msg }
 
 // ---------------------------------------------------------------------------
 // Stable (.NET) names and enum ordinals — the hash canonical form.
@@ -43,8 +43,8 @@ var clrScalarNames = map[string]string{
 	TypeGuid:           "System.Guid",
 	TypeDateTime:       "System.DateTime",
 	TypeTimeSpan:       "System.TimeSpan",
-	TypeDateTimeOffset: "System.DateTimeOffset",
-	TypeDecimal:        "System.Decimal",
+	TypeDateTimeOffset: "System.ScribeDateTimeOffset",
+	TypeDecimal:        "System.ScribeDecimal",
 }
 
 const objectTypeName = "System.Object"
@@ -81,7 +81,7 @@ var formatNames = map[IntFormat]string{
 	FormatSevenBit:  "SevenBit",
 }
 
-var prefixInts = map[LengthPrefix]int{
+var prefixInts = map[ScribeLengthPrefix]int{
 	PrefixNone:      1,
 	PrefixU8:        2,
 	PrefixU16:       3,
@@ -91,7 +91,7 @@ var prefixInts = map[LengthPrefix]int{
 
 var prefixNamesByInt = map[int]string{1: "None", 2: "U8", 3: "U16", 4: "U32", 5: "VarUInt32"}
 
-var prefixNames = map[LengthPrefix]string{
+var prefixNames = map[ScribeLengthPrefix]string{
 	PrefixVarUInt32: "VarUInt32",
 	PrefixU8:        "U8",
 	PrefixU16:       "U16",
@@ -99,14 +99,14 @@ var prefixNames = map[LengthPrefix]string{
 	PrefixNone:      "None",
 }
 
-var encodingInts = map[TextEncoding]int{
+var encodingInts = map[ScribeTextEncoding]int{
 	EncUTF8:   0,
 	EncASCII:  1,
 	EncLatin1: 2,
 	EncUTF16:  3,
 }
 
-var encodingNames = map[TextEncoding]string{
+var encodingNames = map[ScribeTextEncoding]string{
 	EncUTF8:   "Utf8",
 	EncASCII:  "Ascii",
 	EncLatin1: "Latin1",
@@ -237,7 +237,7 @@ type resolvedMember struct {
 	hasWhen         bool
 	optional        bool
 	padAfter        int
-	textEncoding    TextEncoding
+	textEncoding    ScribeTextEncoding
 	converterSeg    string
 	inlineConverter string
 	hasInline       bool
@@ -260,7 +260,7 @@ func resolveMember(field FieldDef, model *ModelDef) (resolvedMember, error) {
 		} else {
 			codecType = memberType
 		}
-	} else if field.Converter != nil || field.ConverterName != "" {
+	} else if field.ScribeConverter != nil || field.ConverterName != "" {
 		kind = kindPrimitive
 		codecType = memberType
 	} else {
@@ -322,8 +322,8 @@ func resolveMember(field FieldDef, model *ModelDef) (resolvedMember, error) {
 	converterSeg := "-"
 	if field.ConverterName != "" {
 		converterSeg = "named:" + field.ConverterName
-	} else if field.Converter != nil {
-		if n := field.Converter.Name(); n != "" {
+	} else if field.ScribeConverter != nil {
+		if n := field.ScribeConverter.Name(); n != "" {
 			converterSeg = n
 		} else {
 			converterSeg = "custom"
@@ -434,7 +434,7 @@ func Fingerprint(model *ModelDef) (string, error) { return LayoutHash(model) }
 func UnionFingerprint(u *UnionDef) string { return UnionLayoutHash(u) }
 
 func handshakeError(modelName, local, remote string) error {
-	return &HandshakeError{
+	return &ScribeHandshakeError{
 		Msg: fmt.Sprintf("Protocol mismatch for '%s': local %s, remote %s. "+
 			"One peer runs a different model version; update both ends to the same protocol.", modelName, local, remote),
 		LocalFingerprint:  local,
@@ -442,7 +442,7 @@ func handshakeError(modelName, local, remote string) error {
 	}
 }
 
-// EnsureCompatible throws a *HandshakeError when the remote fingerprint
+// EnsureCompatible throws a *ScribeHandshakeError when the remote fingerprint
 // differs from the local model's — the peer speaks another protocol version.
 func EnsureCompatible(model *ModelDef, remoteFingerprint string) error {
 	local, err := LayoutHash(model)
@@ -530,7 +530,7 @@ func DumpLayout(model *ModelDef) (string, error) {
 		}
 		if m.hasInline {
 			details += fmt.Sprintf(", inline converter '%s'", m.inlineConverter)
-		} else if m.field.Converter != nil {
+		} else if m.field.ScribeConverter != nil {
 			details += ", converter " + m.converterSeg
 		}
 		if m.textEncoding != EncUTF8 {

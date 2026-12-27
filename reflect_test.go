@@ -282,10 +282,10 @@ func TestReflectUnion(t *testing.T) {
 type ReflectSpecials struct {
 	ID      Guid           `scribe:"0"`
 	At      time.Time      `scribe:"1"`
-	Amount  Decimal        `scribe:"2"`
+	Amount  ScribeDecimal        `scribe:"2"`
 	SpanLen TimeSpan       `scribe:"3"`
 	Wait    time.Duration  `scribe:"4"`
-	Starts  DateTimeOffset `scribe:"5"`
+	Starts  ScribeDateTimeOffset `scribe:"5"`
 	Initial rune           `scribe:"6,kind=char"`
 	Ratio   Float16        `scribe:"7"`
 }
@@ -407,4 +407,108 @@ func TestReflectModelDefDerivation(t *testing.T) {
 	reflectRaw, err := Serialize(player)
 	mustNoErr(t, err)
 	checkBytes(t, reflectRaw, mustSerialize(t, def, row))
+}
+
+// --- flatten: embedded fields spliced into the outer model ------------------
+
+type FlattenHeader struct {
+	Version uint32 `scribe:"0"`
+	Flags   uint16 `scribe:"1,format=varint"`
+}
+
+type FlattenPacket struct {
+	FlattenHeader `scribe:"flatten"`
+	Name          string `scribe:"2"`
+	Body          []byte `scribe:"3"`
+}
+
+type FlattenPacketPtr struct {
+	*FlattenHeader `scribe:"flatten"`
+	Name           string `scribe:"2"`
+	Body           []byte `scribe:"3"`
+}
+
+func TestFlattenRoundTripAndSchemaParity(t *testing.T) {
+	// Value-embedded form.
+	vpkt := FlattenPacket{FlattenHeader: FlattenHeader{Version: 1, Flags: 2}, Name: "v", Body: []byte{9}}
+	vraw, err := Serialize(vpkt)
+	mustNoErr(t, err)
+	vback, err := Deserialize[FlattenPacket](vraw)
+	mustNoErr(t, err)
+	checkDeepEqual(t, vback, vpkt)
+
+	// Pointer-embedded form.
+	pkt := FlattenPacketPtr{
+		FlattenHeader: &FlattenHeader{Version: 3, Flags: 9},
+		Name:          "hi",
+		Body:          []byte{1, 2},
+	}
+	raw, err := Serialize(pkt)
+	mustNoErr(t, err)
+	back, err := Deserialize[FlattenPacketPtr](raw)
+	mustNoErr(t, err)
+	checkDeepEqual(t, back, pkt)
+
+	// Schema parity: flattened fields are plain members of the outer model.
+	schema := mustDefine(t, ModelDef{Name: "FlattenSchema", Fields: []FieldDef{
+		f1("Version", 0, TypeUInt32),
+		f1("Flags", 1, TypeUInt16),
+		f1("Name", 2, TypeString),
+		f1("Body", 3, TypeBytes),
+	}})
+	schema.Fields[1].Format = FormatVarUInt32
+	row := map[string]any{
+		"Version": uint32(3), "Flags": uint16(9), "Name": "hi", "Body": []byte{1, 2},
+	}
+	checkBytes(t, raw, mustSerialize(t, schema, row))
+
+	// Nil embedded pointer: reads as zeroes, allocates on write.
+	rawNil, err := Serialize(FlattenPacketPtr{Name: "x"})
+	mustNoErr(t, err)
+	backNil, err := Deserialize[FlattenPacketPtr](rawNil)
+	mustNoErr(t, err)
+	if backNil.FlattenHeader == nil {
+		t.Fatal("expected embedded pointer to be allocated on decode")
+	}
+	if backNil.Version != 0 || backNil.Flags != 0 || backNil.Name != "x" {
+		t.Fatalf("unexpected nil-embed round-trip: %+v", backNil)
+	}
+}
+
+type FlattenInner struct {
+	Seq uint32 `scribe:"0"`
+}
+
+type FlattenMid struct {
+	FlattenInner `scribe:"flatten"`
+	Tag          string `scribe:"1"`
+}
+
+type FlattenOuter struct {
+	FlattenMid `scribe:"flatten"`
+	Val        int32 `scribe:"2"`
+}
+
+func TestFlattenNested(t *testing.T) {
+	pkt := FlattenOuter{FlattenMid: FlattenMid{FlattenInner: FlattenInner{Seq: 7}, Tag: "t"}, Val: -1}
+	raw, err := Serialize(pkt)
+	mustNoErr(t, err)
+	back, err := Deserialize[FlattenOuter](raw)
+	mustNoErr(t, err)
+	checkDeepEqual(t, back, pkt)
+}
+
+func TestFlattenErrors(t *testing.T) {
+	type Bad struct {
+		FlattenHeader `scribe:"flatten,order=9"`
+	}
+	if _, err := ModelDefFor(Bad{}); err == nil {
+		t.Fatal("expected flatten+order combination to be rejected")
+	}
+	type Bad2 struct {
+		Name string `scribe:"flatten"`
+	}
+	if _, err := ModelDefFor(Bad2{}); err == nil {
+		t.Fatal("expected flatten on non-struct field to be rejected")
+	}
 }

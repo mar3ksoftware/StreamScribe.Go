@@ -146,7 +146,7 @@ func goldenCrcModel(t *testing.T) *ModelDef {
 	data := f1("Data", 1, TypeBytes)
 	data.CountFrom = "Length"
 	checksum := f1("Checksum", 2, TypeUInt32)
-	checksum.Converter = CRC32Converter
+	checksum.ScribeConverter = CRC32Converter
 	return mustDefine(t, ModelDef{Name: "GoldenCrc", Fields: []FieldDef{
 		f1("Length", 0, TypeUInt32), data, checksum,
 	}})
@@ -395,7 +395,7 @@ func TestLZ4Block(t *testing.T) {
 
 func TestLZ4ConverterField(t *testing.T) {
 	blob := f1("Blob", 0, TypeBytes)
-	blob.Converter = LZ4Converter
+	blob.ScribeConverter = LZ4Converter
 	model := mustDefine(t, ModelDef{Name: "LZ4Packet", Fields: []FieldDef{blob}})
 	row := map[string]any{"Blob": []byte("compressible compressible compressible")}
 	back := mustDeserialize(t, model, mustSerialize(t, model, row))
@@ -423,38 +423,38 @@ func TestMessageFraming(t *testing.T) {
 		t.Fatalf("frame[1] = %q", frames[1])
 	}
 	_, err = ReadMessageFrames([]byte{5, 0, 0, 0, 1}, nil, nil)
-	var trunc *TruncatedError
+	var trunc *ScribeTruncatedInputError
 	if !errors.As(err, &trunc) {
-		t.Fatalf("truncated frame error = %T %v, want *TruncatedError", err, err)
+		t.Fatalf("truncated frame error = %T %v, want *ScribeTruncatedInputError", err, err)
 	}
 }
 
 func TestFramingLengthPrefixOptions(t *testing.T) {
 	// U8: one-byte header, sync round-trip + overflow.
 	w8 := NewWireWriter()
-	mustNoErr(t, WriteMessageFrame(w8, []byte{1, 2, 3}, &FramingOptions{LengthPrefix: FrameU8}))
+	mustNoErr(t, WriteMessageFrame(w8, []byte{1, 2, 3}, &ScribeFramingOptions{LengthPrefix: FrameU8}))
 	checkBytes(t, w8.ToBytes(), []byte{3, 1, 2, 3})
-	frames, err := ReadMessageFrames(w8.ToBytes(), nil, &FramingOptions{LengthPrefix: FrameU8})
+	frames, err := ReadMessageFrames(w8.ToBytes(), nil, &ScribeFramingOptions{LengthPrefix: FrameU8})
 	mustNoErr(t, err)
 	checkBytes(t, frames[0], []byte{1, 2, 3})
-	mustErr(t, WriteMessageFrame(NewWireWriter(), make([]byte, 300), &FramingOptions{LengthPrefix: FrameU8}))
+	mustErr(t, WriteMessageFrame(NewWireWriter(), make([]byte, 300), &ScribeFramingOptions{LengthPrefix: FrameU8}))
 
 	// U16 big-endian: 300-byte payload survives (header 0x01 0x2C), 70,000 does not.
 	w16 := NewWireWriter()
 	payload300 := bytes.Repeat([]byte{7}, 300)
-	be := &FramingOptions{LengthPrefix: FrameU16, Endian: EndianBig}
+	be := &ScribeFramingOptions{LengthPrefix: FrameU16, Endian: EndianBig}
 	mustNoErr(t, WriteMessageFrame(w16, payload300, be))
 	b16 := w16.ToBytes()
 	checkBytes(t, b16[:2], []byte{0x01, 0x2c})
 	frames16, err := ReadMessageFrames(b16, nil, be)
 	mustNoErr(t, err)
 	checkBytes(t, frames16[0], payload300)
-	mustErr(t, WriteMessageFrame(NewWireWriter(), make([]byte, 70_000), &FramingOptions{LengthPrefix: FrameU16}))
+	mustErr(t, WriteMessageFrame(NewWireWriter(), make([]byte, 70_000), &ScribeFramingOptions{LengthPrefix: FrameU16}))
 
 	// U16 little-endian model round-trip over a 1-byte-chunk reader.
 	model := goldenPrimitivesModel(t)
 	row := map[string]any{"A": int32(1), "B": uint16(2), "C": uint32(3), "D": int32(4), "E": "x", "F": true}
-	le := &FramingOptions{LengthPrefix: FrameU16, Endian: EndianLittle}
+	le := &ScribeFramingOptions{LengthPrefix: FrameU16, Endian: EndianLittle}
 	var buf bytes.Buffer
 	mustNoErr(t, WriteModelFrame(&buf, model, row, nil, le))
 	var got []map[string]any
@@ -468,8 +468,8 @@ func TestFramingLengthPrefixOptions(t *testing.T) {
 	checkDeepEqual(t, got[0], row)
 
 	// Truncated U16 header (single byte then EOF) throws.
-	_, err = ReadFrame(bytes.NewReader([]byte{1}), nil, &FramingOptions{LengthPrefix: FrameU16})
-	var trunc *TruncatedError
+	_, err = ReadFrame(bytes.NewReader([]byte{1}), nil, &ScribeFramingOptions{LengthPrefix: FrameU16})
+	var trunc *ScribeTruncatedInputError
 	if !errors.As(err, &trunc) {
 		t.Fatalf("truncated header error = %T %v", err, err)
 	}
@@ -567,7 +567,7 @@ func TestTruncatedInput(t *testing.T) {
 	model := goldenPrimitivesModel(t)
 	raw := goldenBytes(t, "G1_Primitives.bin")
 	_, err := DeserializeModel(model, raw[:len(raw)-1], nil)
-	var trunc *TruncatedError
+	var trunc *ScribeTruncatedInputError
 	if !errors.As(err, &trunc) {
 		t.Fatalf("short input error = %T %v", err, err)
 	}
@@ -604,7 +604,7 @@ func TestLayoutHashGoldens(t *testing.T) {
 	data := f1("Data", 1, TypeBytes)
 	data.CountFrom = "Length"
 	checksum := f1("Checksum", 2, TypeUInt32)
-	checksum.Converter = CRC32Converter
+	checksum.ScribeConverter = CRC32Converter
 	crc := hashModel("GoldenCrc", []FieldDef{f1("Length", 0, TypeUInt32), data, checksum})
 	yield := f1("Yield", 1, TypeInt32)
 	yield.When = "Armed"
@@ -692,7 +692,7 @@ func TestDumpLayout(t *testing.T) {
 	data := f1("Data", 1, TypeBytes)
 	data.CountFrom = "Length"
 	checksum := f1("Checksum", 2, TypeUInt32)
-	checksum.Converter = CRC32Converter
+	checksum.ScribeConverter = CRC32Converter
 	crc := hashModel("GoldenCrc", []FieldDef{f1("Length", 0, TypeUInt32), data, checksum})
 	dump, err = DumpLayout(crc)
 	mustNoErr(t, err)
@@ -710,7 +710,7 @@ func TestEnsureCompatible(t *testing.T) {
 	bits := hashModel("GoldenBits", []FieldDef{kind, flags})
 	err := EnsureCompatible(bits, "0000000000000000")
 	mustErrContains(t, err, "Protocol mismatch")
-	var hs *HandshakeError
+	var hs *ScribeHandshakeError
 	if !errors.As(err, &hs) {
 		t.Fatalf("error type = %T", err)
 	}
@@ -831,7 +831,7 @@ func (identityBrotliCodec) Decompress(data []byte, maxOutputLength int) ([]byte,
 func TestBrotliConverter(t *testing.T) {
 	// No codec configured: clear failure (Go stdlib has no Brotli).
 	dataField := f1("Data", 0, TypeBytes)
-	dataField.Converter = BrotliConverter
+	dataField.ScribeConverter = BrotliConverter
 	model := mustDefine(t, ModelDef{Name: "BrotliPacket", Fields: []FieldDef{dataField}})
 	row := map[string]any{"Data": []byte(strings.Repeat("compressible data ", 20))}
 	_, err := SerializeModel(model, row, nil)
@@ -839,7 +839,7 @@ func TestBrotliConverter(t *testing.T) {
 
 	// With a codec: round-trip through a model.
 	dataField2 := f1("Data", 0, TypeBytes)
-	dataField2.Converter = MakeBrotliConverter(DefaultMaxArrayLength, identityBrotliCodec{})
+	dataField2.ScribeConverter = MakeBrotliConverter(DefaultMaxArrayLength, identityBrotliCodec{})
 	model2 := mustDefine(t, ModelDef{Name: "BrotliPacket", Fields: []FieldDef{dataField2}})
 	back := mustDeserialize(t, model2, mustSerialize(t, model2, row))
 	checkBytes(t, back["Data"].([]byte), row["Data"].([]byte))
@@ -1117,7 +1117,7 @@ func TestScanFrames(t *testing.T) {
 		t.Fatalf("empty scan = %d frames", len(got))
 	}
 
-	be := ScanFrames([]byte{0x00, 0x03, 9, 8, 7}, &FramingOptions{LengthPrefix: FrameU16, Endian: EndianBig})
+	be := ScanFrames([]byte{0x00, 0x03, 9, 8, 7}, &ScribeFramingOptions{LengthPrefix: FrameU16, Endian: EndianBig})
 	if len(be) != 1 || be[0].HeaderLength != 2 || be[0].DeclaredLength != 3 || be[0].IsTruncated {
 		t.Fatalf("u16be = %+v", be)
 	}
@@ -1176,7 +1176,7 @@ func TestInspectEntries(t *testing.T) {
 	if want := strings.Count(dump, "\n") + 1; len(entries) != want {
 		t.Fatalf("entries = %d, dump lines = %d", len(entries), want)
 	}
-	var a *InspectEntry
+	var a *ScribeInspectEntry
 	for i := range entries {
 		if strings.HasSuffix(entries[i].Path, ".A") {
 			a = &entries[i]
@@ -1208,7 +1208,7 @@ func TestInspectEntries(t *testing.T) {
 	})
 	absent, err := InspectEntries(whenModel, armedRaw[:5], nil)
 	mustNoErr(t, err)
-	var lvl *InspectEntry
+	var lvl *ScribeInspectEntry
 	for i := range absent {
 		if strings.HasSuffix(absent[i].Path, ".Level") {
 			lvl = &absent[i]
@@ -1246,7 +1246,7 @@ func TestAsyncFraming(t *testing.T) {
 
 	truncated := buf.Bytes()[:len(buf.Bytes())-2]
 	err = ReadModels(&oneByteReader{b: truncated}, model, nil, nil, func(r map[string]any) error { return nil })
-	var trunc *TruncatedError
+	var trunc *ScribeTruncatedInputError
 	if !errors.As(err, &trunc) {
 		t.Fatalf("truncated stream error = %T %v", err, err)
 	}
@@ -1870,7 +1870,7 @@ func TestRobustnessTruncationsAndCorruptions(t *testing.T) {
 // --- fix153: frame LZ4 compression, JSON projection, IDL, tagged preservation ---
 
 func TestLZ4CompressedFrames(t *testing.T) {
-	framing := &FramingOptions{Compression: FrameCompressionLZ4}
+	framing := &ScribeFramingOptions{Compression: FrameCompressionLZ4}
 	payload := []byte("compressible compressible payload payload")
 	writer := NewWireWriter()
 	mustNoErr(t, WriteMessageFrame(writer, payload, framing))

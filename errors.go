@@ -24,14 +24,14 @@ type ScribeError struct {
 // Error returns the error message.
 func (e *ScribeError) Error() string { return e.Msg }
 
-// TruncatedError reports input that ended before a value was complete (the
+// ScribeTruncatedInputError reports input that ended before a value was complete (the
 // analogue of .NET's EndOfStreamException).
-type TruncatedError struct {
+type ScribeTruncatedInputError struct {
 	Msg string
 }
 
 // Error returns the error message.
-func (e *TruncatedError) Error() string { return e.Msg }
+func (e *ScribeTruncatedInputError) Error() string { return e.Msg }
 
 // ContextNullError reports that a required stream context was not provided
 // (ContextNullException in .NET; e.g. building an immutable stream with no
@@ -57,12 +57,12 @@ func formatErrorf(format string, args ...any) error {
 }
 
 func truncatedErrorf(format string, args ...any) error {
-	return &TruncatedError{Msg: fmt.Sprintf(format, args...)}
+	return &ScribeTruncatedInputError{Msg: fmt.Sprintf(format, args...)}
 }
 
-// IsTruncated reports whether err is a *TruncatedError (input ended early).
+// IsTruncated reports whether err is a *ScribeTruncatedInputError (input ended early).
 func IsTruncated(err error) bool {
-	_, ok := err.(*TruncatedError)
+	_, ok := err.(*ScribeTruncatedInputError)
 	return ok
 }
 

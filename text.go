@@ -15,7 +15,7 @@ import (
 
 // EncodeText encodes text to bytes in the given encoding (.NET-compatible
 // fallbacks: '?' for unmappable). An empty encoding means UTF-8.
-func EncodeText(text string, encoding TextEncoding, endian Endian) []byte {
+func EncodeText(text string, encoding ScribeTextEncoding, endian Endian) []byte {
 	switch encoding {
 	case EncASCII:
 		out := make([]byte, 0, len(text))
@@ -74,7 +74,7 @@ func utf16EncodeUnits(text string) []uint16 {
 
 // DecodeText decodes bytes in the given encoding (invalid sequences are
 // replaced, as in .NET). An empty encoding means UTF-8.
-func DecodeText(bs []byte, encoding TextEncoding, endian Endian) string {
+func DecodeText(bs []byte, encoding ScribeTextEncoding, endian Endian) string {
 	switch encoding {
 	case EncASCII:
 		out := make([]byte, 0, len(bs))
@@ -127,7 +127,7 @@ func decodeUTF8Replacement(bs []byte) string {
 // backend does: the payload is cut at the first NUL byte (UTF-16: first zero
 // code unit), so zero padding written by the encoder is not part of the
 // string.
-func DecodeFixedText(bs []byte, encoding TextEncoding, endian Endian) string {
+func DecodeFixedText(bs []byte, encoding ScribeTextEncoding, endian Endian) string {
 	if encoding == EncUTF16 {
 		end := len(bs) &^ 1
 		for i := 0; i+1 < len(bs); i += 2 {

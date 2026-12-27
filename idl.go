@@ -23,9 +23,9 @@ import (
 	"strings"
 )
 
-// IdlDocument is a parsed IDL document: model, enum and union definitions
+// ScribeIdlDocument is a parsed IDL document: model, enum and union definitions
 // in source order per kind.
-type IdlDocument struct {
+type ScribeIdlDocument struct {
 	// Models are the declared model definitions.
 	Models []*ModelDef
 	// Enums are the declared enum definitions.
@@ -248,7 +248,7 @@ func (p *idlParser) atPunct(s string) bool {
 
 // ParseIDL parses IDL text into model/enum/union definitions usable with
 // SerializeModel/DeserializeModel and every schema exporter.
-func ParseIDL(text string) (*IdlDocument, error) {
+func ParseIDL(text string) (*ScribeIdlDocument, error) {
 	tokens, err := tokenizeIDL(text)
 	if err != nil {
 		return nil, err
@@ -461,7 +461,7 @@ func (p *idlParser) parseUnion(keyword idlToken) (rawIdlUnion, error) {
 	return raw, nil
 }
 
-func resolveIDL(rawModels []rawIdlModel, rawEnums []rawIdlEnum, rawUnions []rawIdlUnion) (*IdlDocument, error) {
+func resolveIDL(rawModels []rawIdlModel, rawEnums []rawIdlEnum, rawUnions []rawIdlUnion) (*ScribeIdlDocument, error) {
 	declared := map[string]int{}
 	declare := func(name string, line int) error {
 		if _, exists := declared[name]; exists {
@@ -486,7 +486,7 @@ func resolveIDL(rawModels []rawIdlModel, rawEnums []rawIdlEnum, rawUnions []rawI
 		}
 	}
 
-	doc := &IdlDocument{}
+	doc := &ScribeIdlDocument{}
 	enumByName := map[string]*EnumDef{}
 	for _, raw := range rawEnums {
 		if !idlIntegral[raw.underlying] {
@@ -557,10 +557,10 @@ func resolveIDL(rawModels []rawIdlModel, rawEnums []rawIdlEnum, rawUnions []rawI
 		"uint48": FormatUInt48, "int48": FormatInt48, "varuint32": FormatVarUInt32,
 		"varint32": FormatVarInt32, "sevenbit": FormatSevenBit, "sevenbitencodedint": FormatSevenBit,
 	}
-	prefixes := map[string]LengthPrefix{
+	prefixes := map[string]ScribeLengthPrefix{
 		"varuint32": PrefixVarUInt32, "u8": PrefixU8, "u16": PrefixU16, "u32": PrefixU32, "none": PrefixNone,
 	}
-	encodings := map[string]TextEncoding{
+	encodings := map[string]ScribeTextEncoding{
 		"utf8": EncUTF8, "ascii": EncASCII, "latin1": EncLatin1, "utf16": EncUTF16,
 	}
 

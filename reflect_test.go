@@ -280,14 +280,14 @@ func TestReflectUnion(t *testing.T) {
 // --- special value types -------------------------------------------------------------
 
 type ReflectSpecials struct {
-	ID      Guid           `scribe:"0"`
-	At      time.Time      `scribe:"1"`
+	ID      Guid                 `scribe:"0"`
+	At      time.Time            `scribe:"1"`
 	Amount  ScribeDecimal        `scribe:"2"`
-	SpanLen TimeSpan       `scribe:"3"`
-	Wait    time.Duration  `scribe:"4"`
+	SpanLen TimeSpan             `scribe:"3"`
+	Wait    time.Duration        `scribe:"4"`
 	Starts  ScribeDateTimeOffset `scribe:"5"`
-	Initial rune           `scribe:"6,kind=char"`
-	Ratio   Float16        `scribe:"7"`
+	Initial rune                 `scribe:"6,kind=char"`
+	Ratio   Float16              `scribe:"7"`
 }
 
 func TestReflectSpecialValues(t *testing.T) {

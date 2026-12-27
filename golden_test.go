@@ -821,6 +821,7 @@ type identityBrotliCodec struct{}
 func (identityBrotliCodec) Compress(data []byte) ([]byte, error) {
 	return append([]byte(nil), data...), nil
 }
+
 func (identityBrotliCodec) Decompress(data []byte, maxOutputLength int) ([]byte, error) {
 	if len(data) > maxOutputLength {
 		return nil, formatErrorf("output exceeds %d bytes", maxOutputLength)
@@ -855,6 +856,7 @@ func TestBrotliConverter(t *testing.T) {
 type addOneConverter struct{}
 
 func (addOneConverter) Name() string { return "" }
+
 func (addOneConverter) Write(w *WireWriter, value any, ctx ConverterContext) error {
 	n, err := toInt64Value(value, "converter value")
 	if err != nil {
@@ -863,6 +865,7 @@ func (addOneConverter) Write(w *WireWriter, value any, ctx ConverterContext) err
 	w.WriteUInt32(uint32(n+1), ctx.Endian)
 	return nil
 }
+
 func (addOneConverter) Read(r *WireReader, ctx ConverterContext) (any, error) {
 	v, err := r.ReadUInt32(ctx.Endian)
 	if err != nil {

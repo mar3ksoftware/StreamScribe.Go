@@ -332,6 +332,7 @@ func ScanFrames(data []byte, framing *ScribeFramingOptions) []ScribeFrameInfo {
 	}
 	return out
 }
+
 // frameReader pulls frames from an io.Reader with clean-EOF detection at
 // frame boundaries.
 type frameReader struct {

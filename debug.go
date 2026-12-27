@@ -33,6 +33,7 @@ type parsedBaseline struct {
 }
 
 const baselineHeader1 = "# StreamScribe wire baseline v1. Lines: 'Type.Member: Order' and 'Type#tag: Case'."
+
 const baselineHeader2 = "# Regenerate with ScribeDebug.DumpBaseline() only for intentional protocol changes and review the diff."
 
 func parseBaselineInt(s string) (int, bool) {
@@ -343,7 +344,9 @@ func BaselinesMatch(expected, actual string) (bool, error) {
 // Inspect: annotated hex-dump walk (ScribeDebug.Inspect).
 
 const maxInspectLines = 20000
+
 const maxInspectHexBytes = 16
+
 const maxInspectPreviewChars = 48
 
 var clrShortNames = map[string]string{
@@ -542,6 +545,7 @@ type inspectWalk struct {
 	data    []byte
 	options ScribeOptions
 }
+
 func (w *inspectWalk) hexSpan(start, end int) string {
 	from := start
 	if from > len(w.data) {
@@ -606,6 +610,7 @@ func (w *inspectWalk) marker(path, note string) {
 	w.entries = append(w.entries, ScribeInspectEntry{Offset: -1, EndOffset: -1, Path: path, Description: note, Preview: "", IsMarker: true})
 	w.output.WriteString(fmt.Sprintf("----..----  %s : <%s>\n", path, note))
 }
+
 func strPtr(s string) *string { return &s }
 
 func (w *inspectWalk) plan(plan Plan, path string, depth int) error {

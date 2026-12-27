@@ -55,7 +55,7 @@ type corpusCase struct {
 }
 
 type modelSpec struct {
-	Name   string          `json:"name"`
+	Name   string           `json:"name"`
 	Fields []map[string]any `json:"fields"`
 }
 
@@ -535,7 +535,8 @@ type verifyEntry struct {
 }
 
 func strPtr(s string) *string { return &s }
-func boolPtr(b bool) *bool    { return &b }
+
+func boolPtr(b bool) *bool { return &b }
 
 func writeJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", " ")

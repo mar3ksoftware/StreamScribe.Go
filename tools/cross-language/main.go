@@ -1,8 +1,9 @@
 // Cross-language integration adapter (Go port).
 //
 // Driven by tools/cross-language/run.py in the StreamScribe (.NET) repo.
-//   go run ./tools/cross-language encode <corpus.json> <out.json>
-//   go run ./tools/cross-language verify <corpus.json> <exchangeDir> <out.json>
+//
+//	go run ./tools/cross-language encode <corpus.json> <out.json>
+//	go run ./tools/cross-language verify <corpus.json> <exchangeDir> <out.json>
 //
 // encode: for every corpus case, encode the row and report the hex bytes,
 // plus decodeOk (decode corpus hex -> re-encode == corpus hex) and shortOk
